@@ -6,9 +6,9 @@ import { actorPositions, camp, canyon, makeTrack, observation, routeProgress, ro
 import type { MissionMapProps } from './MissionMap'
 
 class ReliefScene extends HTMLElement {
-  tilt = 58
-  heading = 0
-  range = 6800
+  tilt: number | null = 58
+  heading: number | null = 0
+  range: number | null = 6800
 }
 class ReliefPin extends HTMLElement { position?: google.maps.LatLngLiteral }
 class ReliefObservation extends ReliefPin {}
@@ -80,6 +80,14 @@ it('reveals a ready 3D scene, updates the shared positions and handles runtime e
   expect(scene.range).toBeCloseTo(6783)
   camera.current?.frame()
   expect(scene.range).toBe(6800)
+
+  scene.tilt = null
+  scene.heading = null
+  scene.range = null
+  camera.current?.tilt()
+  camera.current?.rotate(true)
+  camera.current?.zoom(true)
+  expect([scene.tilt, scene.heading, scene.range]).toEqual([70, 45, 5100])
 
   rerender(<GoogleReliefMap {...props} ref={camera} suspended />)
   expect(scene.parentElement?.hasAttribute('inert')).toBe(true)

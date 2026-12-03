@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
-import { Map as LeafletMap, latLng } from 'leaflet'
+import { Map as LeafletMap, Marker, latLng } from 'leaflet'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cockpit } from './Cockpit'
-import { canyon, timing } from './mission'
+import { actorPositions, canyon, timing } from './mission'
 
 vi.hoisted(() => {
   // Leaflet checks for SVG support when its module loads. jsdom implements the
@@ -265,4 +265,25 @@ it('lets a phone user choose an off-track point and send a rover to the same des
   expect(screen.getByText('-24.5400, 15.8500')).toBeTruthy()
   click('Confirmer l’envoi')
   expect(screen.getByText('En route')).toBeTruthy()
+})
+
+it('moves the explorer directly to the replay position when reduced motion is enabled', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+  const view = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  const map = view.mock.contexts[0] as LeafletMap
+  const actors: Marker[] = []
+  map.eachLayer((layer) => {
+    if (layer instanceof Marker && layer.options.title === 'Explorer') actors.push(layer)
+  })
+  expect(actors).toHaveLength(1)
+  expect(actors[0].getLatLng().equals(latLng(actorPositions('access-road', 0, false).explorer))).toBe(true)
+
+  act(() => { map.fire('click', { latlng: latLng(canyon) }) })
+  expect(screen.getByRole('heading', { name: 'Sesriem Canyon' })).toBeTruthy()
+  prepare()
+  click('Start mission')
+  act(() => { vi.advanceTimersByTime(timing.tick * 3) })
+  const expected = actorPositions('access-road', timing.tick * 3, false).explorer
+  expect(actors[0].getLatLng().equals(latLng(expected))).toBe(true)
 })
