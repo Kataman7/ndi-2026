@@ -41,7 +41,7 @@ describe('<Items />', () => {
 
   it('creates an item then reloads the list', async () => {
     const db: Item[] = []
-    const spy = mockFetch((url, init) => {
+    const spy = mockFetch((_url, init) => {
       if (init?.method === 'POST') {
         const created = item(String(db.length + 1), JSON.parse(String(init.body)).title)
         db.push(created)
