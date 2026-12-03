@@ -60,7 +60,8 @@ jobs:
   # are classified by sonar-project.properties, shared with that scan.
   sonar-pr:
     name: SonarCloud PR Gate
-    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    # PRs into develop are gated too, so issues are caught before they reach main.
+    if: github.event_name == 'pull_request' && (github.base_ref == 'main' || github.base_ref == 'develop')
     needs: [backend, frontend]
     runs-on: ubuntu-latest
     timeout-minutes: 12
