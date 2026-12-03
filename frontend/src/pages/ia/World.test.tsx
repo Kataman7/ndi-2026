@@ -44,82 +44,87 @@ describe('the scene at the top of the IA page', () => {
     expect(container.querySelector('.world.is-live')).toBeNull()
   })
 
-  it('becomes a 3D model that draws the sky and the relief', async () => {
+  it('becomes a 3D model: sky, relief, pieces, and labels pinned on them', async () => {
     const gpu = with3d()
+    const painted = () => gpu.draws.filter((d) => d === 'elements').length // the ground is drawn once per picture
     const { container, rerender } = render(<World {...look(13)} snap={snapshot} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     expect(container.querySelector('svg.desert')).toBeNull() // the drawing leaves the stage
-    const box = container.querySelector('.world') as HTMLElement
     await gpu.settle()
     gpu.frame()
-    expect(gpu.draws).toEqual(['arrays', 'elements']) // the sky, then the ground
-    expect(box.style.getPropertyValue('--sun-x')).toMatch(/px$/)
-    expect(box.style.getPropertyValue('--sun-y')).toMatch(/px$/)
+    expect(painted()).toBe(1)
+    expect(gpu.draws[0]).toBe('arrays') // the sky first
+    expect(gpu.draws.length).toBeGreaterThan(8) // then the ground, the pieces, their shadows, the lamps, the wind
 
-    // Nothing changed: the next frame costs nothing.
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(2)
+    for (const id of ['camp', 'summit', 'canyon', 'explorer', 'rover', 'scout']) {
+      expect((container.querySelector(`.pin-${id}`) as HTMLElement).style.transform).toMatch(/^translate\(/)
+    }
+    expect(container.querySelector('.pin-camp')?.textContent).toBe('Camp de base')
+    expect((container.querySelector('.sun-handle') as HTMLElement).style.transform).toMatch(/^translate\(/)
 
-    // A new hour repaints; at night the stars twinkle on their own.
-    rerender(<World {...look(23)} snap={snapshot} />)
+    // The pieces move: a new picture about thirty times a second, not more.
+    gpu.frame(10)
+    expect(painted()).toBe(1)
+    gpu.frame(40)
+    expect(painted()).toBe(2)
+
+    // A new hour repaints at once.
+    rerender(<World {...look(23)} snap={{ ...snapshot, vitals: { ...snapshot.vitals, activity: 'marche' } }} />)
     await gpu.settle()
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(4)
-    gpu.frame(200)
-    expect(gpu.draws).toHaveLength(6)
+    gpu.frame(1)
+    expect(painted()).toBe(3)
   })
 
   it('turns when a person drags the ground, and sways with the pointer', async () => {
     const gpu = with3d()
-    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    const painted = () => gpu.draws.filter((d) => d === 'elements').length
+    const { container } = render(<World {...look(13)} snap={null} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     const box = container.querySelector('.world') as HTMLElement
     box.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect
     await gpu.settle()
     gpu.frame()
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(2)
+    expect(painted()).toBe(1)
 
     fireEvent.pointerMove(box, { clientX: 800 }) // sway
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(4)
-
-    fireEvent.pointerDown(container.querySelector('canvas') as Element, { clientX: 500, clientY: 300 })
-    fireEvent.pointerMove(box, { clientX: 620, clientY: 260 })
-    fireEvent.pointerUp(box)
-    gpu.frame()
-    gpu.frame() // the camera keeps easing toward where it was sent
-    expect(gpu.draws.length).toBeGreaterThanOrEqual(8)
+    gpu.frame(1)
+    expect(painted()).toBe(2)
 
     // Grabbing the sun does not turn the model.
-    const before = gpu.draws.length
-    for (let i = 0; i < 80; i++) gpu.frame(50)
-    const settled = gpu.draws.length
     fireEvent.pointerDown(container.querySelector('.sun-handle') as Element, { clientX: 700, clientY: 100 })
+    fireEvent.pointerUp(box)
+    gpu.frame(1)
+    expect(painted()).toBe(2)
+
+    // Dragging the ground does, and the camera keeps easing toward where it was sent.
+    fireEvent.pointerDown(container.querySelector('canvas') as Element, { clientX: 500, clientY: 300 })
+    fireEvent.pointerMove(box, { clientX: 620, clientY: 260 })
     fireEvent.pointerLeave(box)
-    gpu.frame()
-    expect(settled).toBeGreaterThan(before)
-    expect(gpu.draws.length).toBe(settled)
+    gpu.frame(1)
+    gpu.frame(1)
+    gpu.frame(1)
+    expect(painted()).toBe(5)
   })
 
   it('rests when scrolled out of sight and follows the size of its box', async () => {
     const gpu = with3d()
+    const painted = () => gpu.draws.filter((d) => d === 'elements').length
     const { container, unmount } = render(<World {...look(13)} snap={snapshot} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     await gpu.settle()
     gpu.frame()
     gpu.scrollAway(true)
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(2)
+    gpu.frame(60)
+    expect(painted()).toBe(1)
     gpu.scrollAway(false)
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(4)
+    gpu.frame(1)
+    expect(painted()).toBe(2)
     gpu.resize()
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(6)
+    gpu.frame(1)
+    expect(painted()).toBe(3)
     unmount()
-    gpu.frame()
-    expect(gpu.draws).toHaveLength(6)
+    gpu.frame(60)
+    expect(painted()).toBe(3)
   })
 
   it('lets a person drag the 3D sun to change the hour', async () => {

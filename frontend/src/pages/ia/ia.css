@@ -91,12 +91,20 @@
 .world-canvas { opacity: 0; transition: opacity .9s ease-out; cursor: grab; touch-action: pan-y; }
 .world-canvas:active { cursor: grabbing; }
 .world.is-live .world-canvas { opacity: 1; }
+.pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sun-handle {
-  position: absolute; left: var(--sun-x, 70%); top: var(--sun-y, 30%); width: 104px; height: 104px; margin: -52px 0 0 -52px;
-  border-radius: 50%; cursor: grab; touch-action: none;
+  position: absolute; left: 0; top: 0; width: 104px; height: 104px; margin: -52px 0 0 -52px;
+  border-radius: 50%; cursor: grab; touch-action: none; pointer-events: auto;
 }
 .sun-handle:active { cursor: grabbing; }
-.world.sun-away .sun-handle { display: none; }
+/* Labels pinned on the model, in the manner of the markers of the mission map */
+.pin { position: absolute; left: 0; top: 0; }
+.pin b {
+  position: absolute; left: 0; bottom: 6px; transform: translateX(-50%); padding: 3px 7px; border-radius: 6px; white-space: nowrap;
+  background: #faf8f1; color: #183329; font: 750 11px/1.25 'Manrope Variable', system-ui, sans-serif; box-shadow: 0 1px 6px #142b24a0;
+}
+.pin-summit b, .pin-canyon b { background: #145ee8; color: #fff; }
+.pin-scout b { background: #fae5bb; color: #804807; }
 .ia-hero-text { position: relative; z-index: 1; order: -1; box-sizing: content-box; max-width: 34rem; padding: 2.25rem 0 0 var(--gutter); pointer-events: none; }
 .ia-hero-text > * { pointer-events: auto; }
 .ia-card {

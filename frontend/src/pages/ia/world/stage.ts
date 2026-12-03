@@ -1,12 +1,19 @@
-// The model on screen: a sky, the relief, a camera a person can turn. Everything it shows is
-// handed to it (hour, colours); it owns no data of its own.
+// The model on screen: a sky, the relief, the pieces standing on it, a camera a person can
+// turn. Everything it shows is handed to it (hour, colours, weather, who walks); it owns no
+// data of its own.
 
 import { Camera, Geometry, Mat4, Mesh, Program, Renderer, Transform, Triangle, Vec3 } from 'ogl'
-import { LAND_FRAGMENT, LAND_VERTEX, SKY_FRAGMENT, SKY_VERTEX } from './glsl'
+import type { Shape } from './build'
+import { along, AWAY, ROUTES, SITES, type Spot } from './geo'
+import * as glsl from './glsl'
+import { ELIM, heightAt } from './land'
+import { actor, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
 
-export type Look = { hour: number; colours: Record<string, string>; night: number }
-export type SunSpot = { x: number; y: number; seen: boolean }
+export type Look = { hour: number; colours: Record<string, string>; night: number; storm: boolean; wind: number; walking: boolean }
+export type Pin = { x: number; y: number; seen: boolean }
+export const PIN_IDS = ['sun', 'camp', 'summit', 'canyon', 'explorer', 'rover', 'scout'] as const
+export type Pins = Record<(typeof PIN_IDS)[number], Pin>
 export type Stage = {
   show(look: Look): void
   resize(width: number, height: number): void
@@ -24,6 +31,8 @@ const SWING = 3.6
 const TURN = { min: -0.5, max: 0.5, lift: 0.5 }
 const GRID = 300
 const REACH = 10
+const NOON_LIT = hexToRgb('#f4a85f')
+const FRAME_MS = 30 // the pieces move at about thirty pictures a second
 
 // A flat grid, finer near the middle of the stage; the graphics card lifts it into relief.
 export function grid(size = GRID): { position: Float32Array; cell: Float32Array; index: Uint32Array } {
@@ -54,43 +63,113 @@ export function grid(size = GRID): { position: Float32Array; cell: Float32Array;
   return { position, cell, index }
 }
 
-export function createStage(canvas: HTMLCanvasElement, onSun: (spot: SunSpot) => void): Stage {
+// Where the three that move stand at a given second, and the way they face.
+export function cast(seconds: number, walking: boolean) {
+  const trail = ROUTES['dune-trail']
+  const round = (seconds / 90) % 1
+  const out = round < 0.5
+  const part = walking ? 0.09 + 0.36 * (1 - Math.abs(2 * round - 1)) : 0 // out of the camp, up the trail, and back
+  const lead = along(trail, part)
+  const follow = along(trail, Math.max(0, part - (out ? 0.06 : -0.06)))
+  const sign = out ? 1 : -1
+  const a = seconds * 0.22
+  const scout: Spot = [SPOTS.patrol[0] + 0.12 * Math.cos(a), SPOTS.patrol[1] + 0.12 * Math.sin(a)]
+  return {
+    explorer: walking
+      ? { at: lead.at, yaw: Math.atan2(lead.heading[0] * sign, lead.heading[1] * sign), hop: 0.004 * Math.abs(Math.sin(seconds * 7)) }
+      : { at: SPOTS.explorer, yaw: Math.atan2(-AWAY[0], -AWAY[1]), hop: 0 },
+    rover: walking
+      ? { at: follow.at, yaw: Math.atan2(-follow.heading[1] * sign, follow.heading[0] * sign), hop: 0 }
+      : { at: SPOTS.rover, yaw: 0.5, hop: 0 },
+    scout: { at: scout, yaw: Math.atan2(-Math.cos(a), -Math.sin(a)), hop: 0 },
+  }
+}
+
+const LAMPS = { camp: [0.093, 0.032, 0.014], rover: 0.078, scout: 0.06 }
+
+export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => void): Stage {
   const renderer = new Renderer({ canvas, antialias: true, dpr: Math.min(window.devicePixelRatio || 1, 1.5) })
   if (!renderer.isWebgl2) throw new Error('WebGL2 is not available')
   const gl = renderer.gl
   const camera = new Camera(gl, { fov: HOME.fov, near: 0.02, far: 60 })
   const scene = new Transform()
 
-  const tone = () => ({ value: [0, 0, 0] })
-  const sky = new Program(gl, {
-    vertex: SKY_VERTEX,
-    fragment: SKY_FRAGMENT,
-    depthTest: false,
-    depthWrite: false,
-    uniforms: {
-      uUnproject: { value: new Mat4() }, uEye: tone(), uTop: tone(), uMid: tone(), uLow: tone(), uSun: tone(),
-      uFar: tone(), uHaze: tone(), uDisc: tone(), uNight: { value: 0 }, uMoon: { value: 0 }, uSpan: { value: 0.2 }, uTime: { value: 0 },
-    },
+  // One set of values for every shader: the light, the colours of the hour, the weather.
+  const tone = () => ({ value: [0, 0, 0] as number[] })
+  const u = {
+    uLight: tone(), uLit: tone(), uShade: tone(), uSand: tone(), uPan: tone(), uHaze: tone(), uSun: tone(), uTint: tone(), uStreak: tone(),
+    uTop: tone(), uMid: tone(), uLow: tone(), uFar: tone(), uDisc: tone(), uEye: { value: camera.position as unknown as number[] },
+    uUnproject: { value: new Mat4() }, uFrame: { value: [0, 0] }, uSteps: { value: 14 }, uHeight: { value: 1 }, uNight: { value: 0 },
+    uMoon: { value: 0 }, uSpan: { value: 0.2 }, uTime: { value: 0 }, uStorm: { value: 0 }, uWind: { value: 0 },
+  }
+  const program = (vertex: string, fragment: string, more: object = {}) => new Program(gl, { vertex, fragment, uniforms: u, cullFace: false, ...more })
+
+  const backdrop = new Mesh(gl, {
+    geometry: new Triangle(gl),
+    program: program(glsl.SKY_VERTEX, glsl.SKY_FRAGMENT, { depthTest: false, depthWrite: false }),
+    frustumCulled: false,
+    renderOrder: -1,
   })
-  const backdrop = new Mesh(gl, { geometry: new Triangle(gl), program: sky, frustumCulled: false, renderOrder: -1 })
   backdrop.setParent(scene)
 
-  const relief = new Program(gl, {
-    vertex: LAND_VERTEX,
-    fragment: LAND_FRAGMENT,
-    cullFace: false,
-    uniforms: {
-      uLight: tone(), uLit: tone(), uShade: tone(), uSand: tone(), uPan: tone(), uHaze: tone(), uSun: tone(),
-      uSteps: { value: 14 }, uHeight: { value: 1 },
-    },
-  })
   const { position, cell, index } = grid()
   const ground = new Mesh(gl, {
     geometry: new Geometry(gl, { position: { size: 2, data: position }, cell: { size: 1, data: cell }, index: { data: index } }),
-    program: relief,
+    program: program(glsl.LAND_VERTEX, glsl.LAND_FRAGMENT),
     frustumCulled: false,
   })
   ground.setParent(scene)
+
+  // The pieces, and their shadows: the same mesh drawn flat on the ground, kept only where it darkens.
+  const solid = program(glsl.PIECE_VERTEX, glsl.PIECE_FRAGMENT)
+  const shadow = program(glsl.SHADOW_VERTEX, glsl.SHADOW_FRAGMENT, { transparent: true, depthWrite: false })
+  shadow.setBlendFunc(gl.ONE, gl.ONE)
+  const darkest = (gl as unknown as WebGL2RenderingContext).MIN
+  shadow.setBlendEquation(darkest, darkest)
+  const stand = (shape: Shape) => {
+    const geometry = new Geometry(gl, {
+      position: { size: 3, data: new Float32Array(shape.position) },
+      normal: { size: 3, data: new Float32Array(shape.normal) },
+      colour: { size: 3, data: new Float32Array(shape.colour) },
+      glow: { size: 1, data: new Float32Array(shape.glow) },
+      ground: { size: 1, data: new Float32Array(shape.ground) },
+      shade: { size: 1, data: new Float32Array(shape.shade) },
+    })
+    const node = new Transform()
+    new Mesh(gl, { geometry, program: solid, frustumCulled: false }).setParent(node)
+    new Mesh(gl, { geometry, program: shadow, frustumCulled: false }).setParent(node)
+    node.setParent(scene)
+    return node
+  }
+  stand(scenery())
+  const actors = { explorer: stand(actor('explorer')), rover: stand(actor('rover')), scout: stand(actor('scout')) }
+
+  // Lamps at night: the lantern of the camp and its pool of light, the beacons of the robots.
+  const lamps = [
+    { tint: [1, 0.72, 0.36], size: 0.14 },
+    { tint: [0.8, 0.5, 0.2], size: -0.3 },
+    { tint: [0.35, 1, 0.6], size: 0.035 },
+    { tint: [0.55, 0.85, 1], size: 0.04 },
+  ]
+  const corners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]
+  const lampAt = new Float32Array(lamps.length * 18)
+  const halos = new Geometry(gl, {
+    position: { size: 3, data: lampAt },
+    corner: { size: 2, data: new Float32Array(lamps.flatMap(() => corners)) },
+    look: { size: 4, data: new Float32Array(lamps.flatMap(({ tint, size }) => Array.from({ length: 6 }, () => [...tint, size]).flat())) },
+  })
+  const glowing = program(glsl.HALO_VERTEX, glsl.HALO_FRAGMENT, { transparent: true, depthWrite: false })
+  glowing.setBlendFunc(gl.ONE, gl.ONE)
+  new Mesh(gl, { geometry: halos, program: glowing, frustumCulled: false, renderOrder: 2 }).setParent(scene)
+  const light = (i: number, x: number, y: number, z: number) => {
+    for (let k = 0; k < 6; k++) lampAt.set([x, y, z], i * 18 + k * 3)
+  }
+
+  new Mesh(gl, {
+    geometry: new Triangle(gl),
+    program: program(glsl.SKY_VERTEX, glsl.DUST_FRAGMENT, { transparent: true, depthTest: false, depthWrite: false }),
+    frustumCulled: false,
+  }).setParent(scene)
 
   let look: Look | null = null
   let width = 1
@@ -99,11 +178,13 @@ export function createStage(canvas: HTMLCanvasElement, onSun: (spot: SunSpot) =>
   let asleep = false
   let frame = 0
   let last = 0
+  let painted = -1000
+  let storm = 0
   const angle = { now: 0, goal: 0, sway: 0 }
   const lift = { now: 0, goal: 0 }
   const span = { left: 0, right: 0 } // bearings of the sun's course across the frame
-  const unproject = new Mat4()
   const probe = new Vec3()
+  const pins = Object.fromEntries(PIN_IDS.map((id) => [id, { x: 0, y: 0, seen: false }])) as Pins
 
   // Where the eye stands for a given turn of the model, and what it sees.
   const aim = (turn: number, raise: number) => {
@@ -130,52 +211,84 @@ export function createStage(canvas: HTMLCanvasElement, onSun: (spot: SunSpot) =>
     // On wide screens the sun keeps to the right of the instrument card.
     span.left = bearingAt(width > 700 ? 0.3 : -0.75)
     span.right = bearingAt(0.9)
+    u.uFrame.value = [bearingAt(-1), bearingAt(1)]
     probe.set(0, 1, 0.5)
     camera.unproject(probe)
     probe.sub(camera.position).normalize()
-    sky.uniforms.uSpan.value = Math.max(0.08, probe.y)
+    u.uSpan.value = Math.max(0.08, probe.y)
+  }
+
+  const pin = (id: keyof Pins, x: number, y: number, z: number) => {
+    probe.set(x, y, z)
+    camera.project(probe)
+    const spot = pins[id]
+    spot.x = (probe.x * 0.5 + 0.5) * width
+    spot.y = (0.5 - probe.y * 0.5) * height
+    spot.seen = probe.z < 1 && Math.abs(probe.x) < 1.02 && Math.abs(probe.y) < 1.02
   }
 
   const paint = (time: number) => {
     if (!look) return
     const { colours } = look
     const pick = (name: string) => hexToRgb(colours[name])
-    const { body, along, climb } = course(look.hour)
-    const bearing = span.left + (span.right - span.left) * along
-    const haze = pick('--far').map((v, i) => v * 0.55 + pick('--sky-low')[i] * 0.45)
-
-    sky.uniforms.uTop.value = pick('--sky-top')
-    sky.uniforms.uMid.value = pick('--sky-mid')
-    sky.uniforms.uLow.value = pick('--sky-low')
-    sky.uniforms.uSun.value = pick('--sun')
-    sky.uniforms.uFar.value = pick('--far')
-    sky.uniforms.uHaze.value = haze
-    sky.uniforms.uDisc.value = direction(bearing, discElevation(climb))
-    sky.uniforms.uNight.value = look.night
-    sky.uniforms.uMoon.value = body === 'lune' ? 1 : 0
-    sky.uniforms.uTime.value = time / 1000
-
+    const { body, along: gone, climb } = course(look.hour)
+    const bearing = span.left + (span.right - span.left) * gone
     const middle = (span.left + span.right) / 2
-    relief.uniforms.uLight.value = direction(middle + (bearing - middle) * SWING, lightElevation(climb))
-    relief.uniforms.uLit.value = pick('--lit')
-    relief.uniforms.uShade.value = pick('--shade')
-    relief.uniforms.uSand.value = pick('--sand')
-    relief.uniforms.uPan.value = pick('--pan')
-    relief.uniforms.uHaze.value = haze
-    relief.uniforms.uSun.value = pick('--sun')
-    relief.uniforms.uHeight.value = height * renderer.dpr
+    const lit = pick('--lit')
+    const low = pick('--sky-low')
+    const ratio = lit.map((v, i) => Math.min(1.1, v / NOON_LIT[i]))
+    const grey = (ratio[0] + ratio[1] + ratio[2]) / 3
+    const disc = direction(bearing, discElevation(climb))
+
+    u.uTop.value = pick('--sky-top')
+    u.uMid.value = pick('--sky-mid')
+    u.uLow.value = low
+    u.uSun.value = pick('--sun')
+    u.uFar.value = pick('--far')
+    u.uHaze.value = pick('--far').map((v, i) => v * 0.55 + low[i] * 0.45)
+    u.uDisc.value = disc
+    u.uNight.value = look.night
+    u.uMoon.value = body === 'lune' ? 1 : 0
+    u.uTime.value = time / 1000
+    u.uLight.value = direction(middle + (bearing - middle) * SWING, lightElevation(climb))
+    u.uLit.value = lit
+    u.uShade.value = pick('--shade')
+    u.uSand.value = pick('--sand')
+    u.uPan.value = pick('--pan')
+    u.uStreak.value = pick('--streak')
+    u.uTint.value = ratio.map((v) => grey + (v - grey) * 0.6)
+    u.uHeight.value = height * renderer.dpr
+    u.uStorm.value = storm
+    u.uWind.value = Math.min(1, look.wind / 60)
+
+    const seconds = time / 1000
+    const places = cast(seconds, look.walking)
+    for (const who of ['explorer', 'rover', 'scout'] as const) {
+      const { at, yaw, hop } = places[who]
+      actors[who].position.set(at[0], heightAt(at[0], at[1]) + hop, at[1])
+      actors[who].rotation.y = yaw
+    }
+    const [lx, ly, lz] = LAMPS.camp
+    light(0, lx, ly, lz)
+    light(1, lx, 0.004, lz)
+    light(2, actors.rover.position.x, actors.rover.position.y + LAMPS.rover, actors.rover.position.z)
+    light(3, actors.scout.position.x, actors.scout.position.y + LAMPS.scout, actors.scout.position.z)
+    halos.attributes.position.needsUpdate = true
 
     aim(angle.now + angle.sway, lift.now)
-    unproject.inverse(camera.projectionViewMatrix)
-    sky.uniforms.uUnproject.value = unproject
-    sky.uniforms.uEye.value = camera.position
-    renderer.render({ scene, camera, sort: true })
+    u.uUnproject.value.inverse(camera.projectionViewMatrix)
+    renderer.render({ scene, camera })
 
-    // Tell the page where the sun is, so a person can grab it.
-    const [sx, sy, sz] = sky.uniforms.uDisc.value as number[]
-    probe.set(camera.position.x + sx * 20, camera.position.y + sy * 20, camera.position.z + sz * 20)
-    camera.project(probe)
-    onSun({ x: (probe.x * 0.5 + 0.5) * width, y: (0.5 - probe.y * 0.5) * height, seen: probe.z < 1 && Math.abs(probe.x) < 1 })
+    // Tell the page where things are, so it can pin a label on them and offer the sun to grab.
+    const eye = camera.position
+    pin('sun', eye.x + disc[0] * 20, eye.y + disc[1] * 20, eye.z + disc[2] * 20)
+    pin('camp', SPOTS.tent[0], 0.11, SPOTS.tent[1])
+    pin('summit', ELIM[0], heightAt(ELIM[0], ELIM[1]) + 0.2, ELIM[1])
+    pin('canyon', SITES.canyon[0], heightAt(SITES.canyon[0], SITES.canyon[1]) + 0.2, SITES.canyon[1])
+    pin('explorer', actors.explorer.position.x, actors.explorer.position.y + 0.09, actors.explorer.position.z)
+    pin('rover', actors.rover.position.x, actors.rover.position.y + 0.095, actors.rover.position.z)
+    pin('scout', actors.scout.position.x, actors.scout.position.y + 0.085, actors.scout.position.z)
+    onPins(pins)
   }
 
   const tick = (time: number) => {
@@ -189,9 +302,10 @@ export function createStage(canvas: HTMLCanvasElement, onSun: (spot: SunSpot) =>
       angle.now += (angle.goal - angle.now) * ease
       lift.now += (lift.goal - lift.now) * ease
     }
-    const twinkling = (look?.night ?? 0) > 0.05 && Math.floor(time / 90) !== Math.floor((time - dt * 1000) / 90)
-    if (!dirty && !moving && !twinkling) return
+    storm += ((look?.storm ? 1 : 0) - storm) * (1 - Math.exp(-dt * 1.5))
+    if (!dirty && !moving && time - painted < FRAME_MS) return
     dirty = false
+    painted = time
     paint(time)
   }
   frame = requestAnimationFrame(tick)

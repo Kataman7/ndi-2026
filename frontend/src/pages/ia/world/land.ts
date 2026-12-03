@@ -3,12 +3,20 @@
 // the graphics card can evaluate the very same relief for every pixel (see LAND in glsl.ts,
 // which mirrors this file line for line). Here it places the pieces on the ground.
 
-import { SITES } from './geo'
+import { AWAY, RIGHT, SITES } from './geo'
 
 export const ELIM = SITES.dune
 export const CANYON = SITES.canyon
-// The white clay pan between the camp and the dune: a colour on the ground, not a relief.
-export const PAN = { x: -0.72, z: 0.42, rx: 0.4, rz: 0.19 }
+// The white clay pan behind the camp, where the dead camel thorns stand: a colour on the
+// ground, not a relief. An ellipse lying across the stage.
+export const PAN = { x: -0.674, z: 0.527, across: 0.48, deep: 0.2 }
+
+// 1 in the middle of the pan, 0 outside.
+export function onPan(x: number, z: number): number {
+  const a = ((x - PAN.x) * RIGHT[0] + (z - PAN.z) * RIGHT[1]) / PAN.across
+  const b = ((x - PAN.x) * AWAY[0] + (z - PAN.z) * AWAY[1]) / PAN.deep
+  return 1 - smoothstep(0.72, 1, Math.hypot(a, b))
+}
 
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))

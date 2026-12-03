@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { camp, routes } from '../../../namib/mission'
-import { ROUTES, SITES, toModel } from './geo'
-import { CANYON, ELIM, heightAt, land, PAN } from './land'
+import { Shape, rgb } from './build'
+import { along, ROUTES, SITES, stage, toModel } from './geo'
+import { CANYON, ELIM, heightAt, land, onPan, PAN } from './land'
+import { actor, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
-import { grid } from './stage'
+import { cast, grid } from './stage'
 
 describe('the model shares the map of the mission', () => {
   it('puts the camp at the origin, in kilometres', () => {
@@ -107,5 +109,153 @@ describe('the mesh of the ground', () => {
     expect(Math.max(...index)).toBe(80)
     expect(Math.min(...cell)).toBeGreaterThan(0)
     expect(cell[40]).toBeLessThan(cell[0]) // the centre is finer than the corner
+  })
+})
+
+describe('finding a way across the model', () => {
+  it('walks a path from its start to its end', () => {
+    const path = ROUTES['dune-trail']
+    expect(along(path, 0).at).toEqual(path[0])
+    expect(along(path, 1).at[0]).toBeCloseTo(path.at(-1)![0], 6)
+    expect(along(path, 7).at[1]).toBeCloseTo(path.at(-1)![1], 6)
+    expect(along(path, -1).at).toEqual(path[0])
+    const mid = along(path, 0.5)
+    expect(Math.hypot(...mid.heading)).toBeCloseTo(1, 6)
+    expect(mid.at[0]).toBeLessThan(0) // on the way west, toward the dune
+    expect(mid.at[0]).toBeGreaterThan(SITES.dune[0])
+  })
+
+  it('lays the stage out as the eye sees it: to the right, and away', () => {
+    expect(stage(0, 0).map(Math.abs)).toEqual([0, 0])
+    expect(Math.hypot(...stage(1, 0))).toBeCloseTo(1, 2)
+    expect(stage(0, 1)[0]).toBeLessThan(0) // away is toward the sand sea, in the west
+  })
+
+  it('knows the clay pan', () => {
+    expect(onPan(PAN.x, PAN.z)).toBe(1)
+    expect(onPan(0, 0)).toBe(0)
+    expect(onPan(PAN.x + 3, PAN.z)).toBe(0)
+  })
+})
+
+describe('the kit that builds the pieces', () => {
+  it('reads colours', () => {
+    expect(rgb('#ff0080')).toEqual([1, 0, 128 / 255])
+  })
+
+  it('turns a face away from the inside of its piece', () => {
+    const s = new Shape()
+    const square = [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]] as [number, number, number][]
+    s.face(square, '#ffffff', [0.5, 0, 0.5])
+    s.face(square, '#ffffff', [0.5, 2, 0.5])
+    expect(s.count).toBe(12) // two squares, two triangles each
+    expect(s.normal.slice(0, 3).map((v) => v + 0)).toEqual([0, 1, 0])
+    expect(s.normal.slice(18, 21).map((v) => v + 0)).toEqual([0, -1, 0])
+  })
+
+  it('builds boxes, balls and limbs out of flat faces', () => {
+    const box = new Shape()
+    box.box([0, 0, 0], [2, 2, 2], '#804020', 1)
+    expect(box.count).toBe(36)
+    expect(Math.max(...box.position)).toBe(1)
+    expect(new Set(box.glow)).toEqual(new Set([1]))
+    const ball = new Shape()
+    ball.ball([0, 0, 0], [1, 2, 1], '#804020')
+    expect(ball.count).toBe(60)
+    expect(Math.max(...ball.position)).toBeLessThanOrEqual(2)
+    const pole = new Shape()
+    pole.limb([0, 0, 0], [0, 3, 0], 0.1, 0, '#804020', 4)
+    expect(pole.count).toBe(4 * 6 + 6) // four sides, one cap; the tip is a point
+    for (let i = 0; i < pole.count; i++) {
+      const [x, , z, nx, , nz] = [...pole.position.slice(i * 3, i * 3 + 3), ...pole.normal.slice(i * 3, i * 3 + 3)]
+      if (Math.abs(pole.normal[i * 3 + 1]) < 0.5) expect(x * nx + z * nz).toBeGreaterThanOrEqual(-1e-9) // faces look outward
+    }
+  })
+
+  it('places a piece where it is told, turned and scaled, with its shadow on its ground', () => {
+    const s = new Shape()
+    s.place([10, 2, -4], Math.PI / 2, 0.5, () => s.box([2, 1, 0], [0.2, 0.2, 0.2], '#000000'))
+    const xs = s.position.filter((_, i) => i % 3 === 0)
+    const zs = s.position.filter((_, i) => i % 3 === 2)
+    expect(Math.min(...xs)).toBeGreaterThan(9.9) // a quarter turn sends the piece's x along -z
+    expect(Math.max(...xs)).toBeLessThan(10.1)
+    expect(Math.max(...zs)).toBeLessThan(-4.9)
+    expect(new Set(s.ground)).toEqual(new Set([2]))
+    expect(new Set(s.shade)).toEqual(new Set([1]))
+    s.place([0, 0, 0], 0, 1, () => s.box([0, 0, 0], [1, 1, 1], '#000000'), false)
+    expect(s.shade.at(-1)).toBe(0)
+  })
+})
+
+describe('the pieces on the model', () => {
+  const set = scenery()
+
+  it('stand on the relief, not under it', () => {
+    expect(set.count).toBeGreaterThan(1500)
+    for (let i = 0; i < set.count; i++) {
+      const [x, y, z] = set.position.slice(i * 3, i * 3 + 3)
+      expect(Number.isFinite(x + y + z)).toBe(true)
+      expect(y).toBeGreaterThan(heightAt(x, z) - 0.05) // on a slope, a hoof may sink a little
+    }
+  })
+
+  it('put the tent at the camp and a pennant on top of Elim Dune', () => {
+    const near = (cx: number, cz: number, r: number) => {
+      let top = -1
+      for (let i = 0; i < set.count; i++) {
+        const [x, y, z] = set.position.slice(i * 3, i * 3 + 3)
+        if (Math.hypot(x - cx, z - cz) < r) top = Math.max(top, y - heightAt(cx, cz))
+      }
+      return top
+    }
+    expect(near(0, 0, 0.1)).toBeGreaterThan(0.07) // the tent
+    expect(near(ELIM[0], ELIM[1], 0.05)).toBeGreaterThan(0.14) // the pennant
+    expect(near(CANYON[0], CANYON[1], 0.05)).toBeGreaterThan(0.14)
+    expect(near(SPOTS.acacia[0], SPOTS.acacia[1], 0.15)).toBeGreaterThan(0.17) // the camel thorn is the tallest
+  })
+
+  it('builds each moving piece around its own feet', () => {
+    for (const kind of ['explorer', 'rover', 'scout'] as const) {
+      const piece = actor(kind)
+      const ys = piece.position.filter((_, i) => i % 3 === 1)
+      expect(Math.min(...ys)).toBeCloseTo(0, 2)
+      expect(Math.max(...ys)).toBeLessThan(0.1)
+      expect(Math.max(...piece.position.map(Math.abs))).toBeLessThan(0.1)
+    }
+    expect(Math.max(...actor('rover').glow)).toBe(1) // its beacon
+  })
+})
+
+describe('the three that move', () => {
+  it('rest at the camp when the explorer rests', () => {
+    const now = cast(12, false)
+    expect(now.explorer.at).toEqual(SPOTS.explorer)
+    expect(now.rover.at).toEqual(SPOTS.rover)
+    expect(now.explorer.hop).toBe(0)
+  })
+
+  it('walk the dune trail out and back, QrX16 behind the explorer', () => {
+    const trail = ROUTES['dune-trail']
+    const far = (at: [number, number]) => Math.hypot(at[0], at[1])
+    const start = cast(0, true)
+    const out = cast(20, true)
+    const turn = cast(45, true)
+    const back = cast(70, true)
+    expect(far(start.explorer.at)).toBeGreaterThan(0.1) // already out of the camp
+    expect(far(out.explorer.at)).toBeGreaterThan(far(start.explorer.at))
+    expect(far(turn.explorer.at)).toBeGreaterThan(far(out.explorer.at))
+    expect(far(back.explorer.at)).toBeLessThan(far(turn.explorer.at))
+    expect(far(out.rover.at)).toBeLessThan(far(out.explorer.at)) // it follows on the way out
+    expect(far(back.rover.at)).toBeGreaterThan(far(back.explorer.at)) // and on the way back
+    expect(far(turn.explorer.at)).toBeLessThan(far(trail.at(-1)!)) // they do not climb to the summit
+    expect(out.explorer.hop).toBeGreaterThanOrEqual(0)
+  })
+
+  it('send CH2019 round its patrol whatever the others do', () => {
+    for (const t of [0, 3, 9.5, 40]) {
+      const { at } = cast(t, false).scout
+      expect(Math.hypot(at[0] - SPOTS.patrol[0], at[1] - SPOTS.patrol[1])).toBeCloseTo(0.12, 6)
+    }
+    expect(cast(0, false).scout.at).not.toEqual(cast(5, false).scout.at)
   })
 })

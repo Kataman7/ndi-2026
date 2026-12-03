@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { Snapshot } from '../../api'
 import { Desert } from './Desert'
-import type { Stage } from './world/stage'
+import type { Pins, Stage } from './world/stage'
 
 // The scene at the top of the page. Where the browser can draw in 3D, it is a relief model of
 // the mission map that a person can turn; everywhere else it is the drawn desert, which also
 // shows while the model loads. Decorative either way: the same facts are given in text.
 
 type Props = { hour: number; snap: Snapshot | null; colours: Record<string, string>; night: number }
+
+// The labels pinned on the model, named as on the mission map.
+const LABELS = { camp: 'Camp de base', summit: 'Dune Elim', canyon: 'Canyon de Sesriem', explorer: 'Explorateur', rover: 'QrX16', scout: 'CH2019' }
 
 const canModel = () =>
   typeof window !== 'undefined' &&
@@ -30,10 +33,12 @@ export function World({ hour, snap, colours, night }: Props) {
       .then(({ createStage }) => {
         const el = box.current
         if (gone || !el || !canvas.current) return
-        const made = createStage(canvas.current, ({ x, y, seen }) => {
-          el.style.setProperty('--sun-x', `${x.toFixed(1)}px`)
-          el.style.setProperty('--sun-y', `${y.toFixed(1)}px`)
-          el.classList.toggle('sun-away', !seen)
+        const made = createStage(canvas.current, (pins: Pins) => {
+          for (const tag of el.querySelectorAll<HTMLElement>('[data-pin]')) {
+            const { x, y, seen } = pins[tag.dataset.pin as keyof Pins]
+            tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+            tag.hidden = !seen
+          }
         })
         stage.current = made
         made.resize(el.clientWidth, el.clientHeight)
@@ -54,8 +59,17 @@ export function World({ hour, snap, colours, night }: Props) {
   }, [])
 
   useEffect(() => {
-    if (live) stage.current?.show({ hour, colours, night })
-  }, [live, hour, colours, night])
+    if (!live) return
+    const env = snap?.environment
+    stage.current?.show({
+      hour,
+      colours,
+      night,
+      storm: env?.sandstorm ?? false,
+      wind: env?.wind_kmh ?? 15,
+      walking: snap?.vitals.activity === 'marche',
+    })
+  }, [live, hour, colours, night, snap])
 
   // Drag the ground to turn the model; the sun has its own handle.
   const hold = (e: PointerEvent<HTMLDivElement>) => {
@@ -86,7 +100,16 @@ export function World({ hour, snap, colours, night }: Props) {
     >
       {!live && <Desert hour={hour} snap={snap} />}
       <canvas className="world-canvas" ref={canvas} aria-hidden="true" />
-      {live && <div className="sky-body sun-handle" aria-hidden="true" />}
+      {live && (
+        <div className="pins" aria-hidden="true">
+          {Object.entries(LABELS).map(([id, name]) => (
+            <span key={id} className={`pin pin-${id}`} data-pin={id} hidden>
+              <b>{name}</b>
+            </span>
+          ))}
+          <div className="sky-body sun-handle" data-pin="sun" hidden />
+        </div>
+      )}
     </div>
   )
 }
