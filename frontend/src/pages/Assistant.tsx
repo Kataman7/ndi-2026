@@ -20,6 +20,9 @@ const CALLERS: Record<string, string> = {
 
 // The server describes its tools in English for the assistant; people read them in French.
 const TOOLS_FR: Record<string, string> = {
+  get_mission_status: 'Lire l’état de la mission : position de l’explorateur, batteries des robots.',
+  list_incidents: 'Lister les incidents signalés par les robots.',
+  get_incident_evidence: 'Examiner les preuves d’un incident : reçus, doublons, observations distinctes.',
   get_cockpit: 'Lire le désert, la position, les constantes et les robots.',
   get_forecast: 'Lire les prévisions : chaleur, vent, risque de tempête.',
   list_alerts: 'Lire les alertes actives, passées au bouclier.',
