@@ -28,7 +28,7 @@ def propose(client, key, args=STORM):
 def test_raise_alert_only_proposes(client, app, operator):
     proposal = propose(client, operator)
     assert proposal["status"] == "confirmation_requise"
-    assert "critical (sandstorm)" in proposal["summary"]
+    assert "alerte critique « tempête de sable »" in proposal["summary"]
     assert len(proposal["confirmation_code"]) == 8
     assert app.state.alerts.list() == []
     events = client.get("/api/mcp/activity").json()["events"]

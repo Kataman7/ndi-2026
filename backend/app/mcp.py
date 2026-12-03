@@ -143,6 +143,15 @@ def _safe_window(request: Request, args: dict) -> Any:
 
 # ---------- operator tools (write = propose, then confirm) ----------
 
+SEVERITY_FR = {"info": "info", "warning": "attention", "critical": "critique"}
+KIND_FR = {
+    "heat_stroke": "coup de chaleur",
+    "dehydration": "déshydratation",
+    "sandstorm": "tempête de sable",
+    "snake": "serpent",
+    "manual": "manuelle",
+}
+
 
 def _raise_alert(request: Request, args: dict) -> ToolResult:
     state = request.app.state
@@ -151,9 +160,10 @@ def _raise_alert(request: Request, args: dict) -> ToolResult:
     def run() -> alerts.Alert:
         return alerts.record(state.alerts, data, state.clock(), state.log)
 
-    summary = f"Lever une alerte {data.severity} ({data.kind}) visible par l'explorateur et le QG : « {data.message} »"
+    label = f"alerte {SEVERITY_FR[data.severity]} « {KIND_FR[data.kind]} »"
+    summary = f"Lever une {label}, visible par l'explorateur et le QG : « {data.message} »"
     action = get_desk(request).propose("raise_alert", summary, run, state.clock())
-    return ToolResult(action.public(), "confirmation_requise", f"alerte {data.severity} ({data.kind}) proposée")
+    return ToolResult(action.public(), "confirmation_requise", f"{label} proposée")
 
 
 def _confirm(request: Request, args: dict) -> ToolResult:
@@ -319,7 +329,7 @@ def call_tool(request: Request, caller: Caller, params: dict[str, Any]) -> dict[
     if tool is None:
         raise RPCError(-32602, f"unknown tool: {name}")
     if tool.write and not caller.can_write:
-        _record(request, name, caller, "refuse", begin, "clé opérateur requise")
+        _record(request, name, caller, "refuse", begin)
         raise RPCError(FORBIDDEN, f"forbidden: '{name}' needs the operator key")
     try:
         args = validate(tool.input_schema, params.get("arguments"))
