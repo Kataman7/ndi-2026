@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Icon } from './Icon'
 import { MissionMap } from './MissionMap'
-import { actorPositions, destinations, observation, routes, timing, type ActorId, type Destination, type RouteId } from './mission'
+import { actorPositions, destinations, observation, routes, timing, type ActorId, type Coordinate, type Destination, type RouteId } from './mission'
+import { planDestination } from './routePlanner'
+import { roverMoving, roverPosition, waypointOrder, type RoverOrder } from './roverMotion'
 import './cockpit.css'
 
 const checklist = [
@@ -16,6 +18,8 @@ const robots = [
 ] as const
 
 type Panel = 'mission' | 'incident' | 'preview' | ActorId
+type RoverId = Exclude<ActorId, 'explorer'>
+type RoverDraft = { kind: 'waypoint'; target?: Coordinate } | { kind: 'patrol' }
 type Replay = {
   elapsed: number
   playing: boolean
@@ -24,10 +28,26 @@ type Replay = {
 }
 
 const initialReplay: Replay = { elapsed: 0, playing: false, reported: false, panel: 'mission' }
+const routeLabels = { fastest: 'Le plus rapide', 'lower-exposure': 'Moins exposé', 'off-track': 'Hors piste simulé' }
+
+function showMapOnPhone() {
+  if (window.matchMedia?.('(max-width: 700px)').matches) {
+    document.getElementById('namib-expedition-map')?.scrollIntoView?.({ block: 'nearest' })
+  }
+}
 
 export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) {
   const [destination, setDestination] = useState<Destination>('canyon')
   const [route, setRoute] = useState<RouteId>('access-road')
+  const [planned, setPlanned] = useState<ReturnType<typeof planDestination>>(null)
+  const [option, setOption] = useState(0)
+  const [picking, setPicking] = useState(false)
+  const [freeExploration, setFreeExploration] = useState(false)
+  const [pickError, setPickError] = useState(false)
+  const [roverDraft, setRoverDraft] = useState<RoverDraft | null>(null)
+  const [patrolRadius, setPatrolRadius] = useState(100)
+  const [orders, setOrders] = useState<Partial<Record<RoverId, RoverOrder>>>({})
+  const [now, setNow] = useState(Date.now)
   const [checked, setChecked] = useState([false, false, false])
   const [view, setView] = useState<'field' | 'base'>('field')
   const [replay, setReplay] = useState(initialReplay)
@@ -36,28 +56,54 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   const arrived = elapsed === timing.arrival
   const started = elapsed > 0 || playing
   const progress = Math.round(elapsed / timing.arrival * 100)
-  const positions = actorPositions(route, elapsed, reported)
+  const selectedPlan = planned?.options[option]
+  const comparisonTrack = started ? undefined : planned?.options[1 - option]?.track
+  const missionTrack = selectedPlan?.track ?? route
+  const routeName = selectedPlan ? routeLabels[selectedPlan.profile] : routes[route].name
+  const destinationName = planned ? 'Point sur la carte' : destinations[destination].name
+  const positions = actorPositions(missionTrack, elapsed, reported)
   const selectedRobot = robots.find((robot) => robot.id === panel)
+  const activeOrder = selectedRobot ? orders[selectedRobot.id] : undefined
+  const anyRoverMoving = Object.values(orders).some((order) => roverMoving(order, now))
+  for (const { id } of robots) {
+    const order = orders[id]
+    if (order) positions[id] = roverPosition(order, positions.explorer, now)
+  }
+  const roverTarget = roverDraft?.kind === 'waypoint' ? roverDraft.target : activeOrder?.kind === 'waypoint' ? activeOrder.target : undefined
+  const radius = roverDraft?.kind === 'patrol' ? patrolRadius : activeOrder?.kind === 'patrol' ? activeOrder.radius : undefined
+  const picker = view !== 'field' ? null
+    : selectedRobot && roverDraft?.kind === 'waypoint' && !roverDraft.target ? 'rover'
+    : picking && panel === 'mission' && !started ? (freeExploration ? 'free' : 'track') : null
+
+  useEffect(() => {
+    if (!anyRoverMoving) return
+    const timer = window.setInterval(() => setNow(Date.now()), timing.tick)
+    return () => window.clearInterval(timer)
+  }, [anyRoverMoving])
 
   useEffect(() => {
     if (!playing) return
     const timer = window.setInterval(() => setReplay((state) => {
       if (!state.playing) return state
       const next = Math.min(state.elapsed + timing.tick, timing.arrival)
-      if (!state.reported && route === 'access-road' && next >= timing.observation) {
+      if (!state.reported && !orders.CH2019 && missionTrack === 'access-road' && next >= timing.observation) {
         return { elapsed: timing.observation, playing: false, reported: true, panel: 'incident' }
       }
       return { ...state, elapsed: next, playing: next < timing.arrival }
     }), timing.tick)
     return () => window.clearInterval(timer)
-  }, [playing, route])
+  }, [playing, missionTrack, orders.CH2019])
 
   function openPanel(next: Panel) {
+    setRoverDraft(null)
     setReplay((state) => ({ ...state, panel: next }))
   }
 
   function selectDestination(next: Destination) {
     setDestination(next)
+    setPlanned(null)
+    setPicking(false)
+    setPickError(false)
     setRoute(destinations[next].routes[0])
     setChecked((current) => [current[0], current[1], false])
   }
@@ -74,6 +120,32 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   function resetMission() {
     setReplay(initialReplay)
     setChecked([false, false, false])
+    setOrders({})
+  }
+
+  function selectMapPoint(point: Coordinate) {
+    if (picker === 'rover') {
+      setRoverDraft({ kind: 'waypoint', target: point })
+      return
+    }
+    const result = planDestination(point, freeExploration)
+    setPickError(!result)
+    if (!result) return
+    setPlanned(result)
+    setOption(0)
+    setPicking(false)
+    setChecked((current) => [current[0], current[1], false])
+  }
+
+  function dispatchRover(id: RoverId, draft: RoverDraft) {
+    const startedAt = Date.now()
+    const from = positions[id]
+    const order: RoverOrder = draft.kind === 'patrol'
+      ? { kind: 'patrol', from, radius: patrolRadius, started: startedAt }
+      : draft.target ? waypointOrder(from, draft.target, startedAt) : { kind: 'stopped', position: from }
+    setNow(startedAt)
+    setOrders((current) => ({ ...current, [id]: order }))
+    setRoverDraft(null)
   }
 
   function applyAlternate() {
@@ -105,9 +177,12 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
         <span className="namib-sim"><span /> Simulation</span>
       </header>
       <main className="namib-workspace" id="main">
-        <MissionMap route={route} positions={positions} reported={reported} alternateVisible={panel === 'preview'}
-          elapsed={elapsed} playing={playing} canFollow={view === 'field' && panel !== 'incident' && panel !== 'preview' && !arrived}
+        <MissionMap route={missionTrack} positions={positions} reported={reported} alternateVisible={panel === 'preview'}
+          elapsed={elapsed} playing={playing || anyRoverMoving} canFollow={view === 'field' && panel !== 'incident' && panel !== 'preview' && !arrived}
           selectedActor={panel === 'explorer' || panel === 'CH2019' || panel === 'QrX16' ? panel : null}
+          comparisonTrack={comparisonTrack}
+          destinationPin={planned?.position} picker={picker} roverTarget={roverTarget} patrolRadius={radius}
+          onDestination={selectMapPoint} destinationError={pickError}
           onActor={openPanel} onObservation={() => openPanel('incident')} />
 
         <div className="namib-fleet" aria-label="Robot fleet">
@@ -135,12 +210,12 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                 <span>{view === 'base' ? 'Base camp' : 'Field mission'}</span>
                 <span className="namib-state">{missionLabel}</span>
               </div>
-              <h1>{destinations[destination].name}</h1>
+              <h1 lang={planned ? 'fr' : undefined}>{destinationName}</h1>
               <p className="namib-location">Namib-Naukluft National Park</p>
 
               {view === 'base' ? (
                 <div className="namib-telemetry">
-                  <div><span><Icon name="route" size={17} /> Selected route</span><strong>{routes[route].name}</strong></div>
+                  <div><span><Icon name="route" size={17} /> Selected route</span><strong>{routeName}</strong></div>
                   <div><span><Icon name="locate" size={17} /> Explorer position</span><strong>{positions.explorer.map((value) => value.toFixed(4)).join(', ')}</strong></div>
                   <div><span><Icon name="check" size={17} /> Departure checks</span><strong>{completed}/3</strong></div>
                   <div><span><Icon name="alert" size={17} /> Scout observations</span><strong>{reported ? '1 unconfirmed' : 'None reported'}</strong></div>
@@ -152,12 +227,37 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                     <span>Destination</span>
                     <span className="namib-select">
                       <Icon name="pin" size={17} />
-                      <select value={destination} onChange={(event) => selectDestination(event.currentTarget.value as Destination)}>
+                      <select value={planned ? '' : destination} onChange={(event) => selectDestination(event.currentTarget.value as Destination)}>
+                        {planned && <option value="" disabled>Point sur la carte</option>}
                         {Object.entries(destinations).map(([id, entry]) => <option key={id} value={id}>{entry.name}</option>)}
                       </select>
                     </span>
                   </label>
-                  <fieldset className="namib-choices">
+                  <button type="button" className="namib-secondary namib-pick-button" lang="fr" aria-pressed={picking} onClick={() => {
+                    setPicking(!picking)
+                    setPickError(false)
+                    if (!picking) showMapOnPhone()
+                  }}><Icon name="pin" size={18} />{picking ? 'Annuler la sélection' : 'Choisir sur la carte'}</button>
+                  <label className="namib-free-choice" lang="fr">
+                    <input type="checkbox" checked={freeExploration} onChange={(event) => setFreeExploration(event.currentTarget.checked)} />
+                    Exploration libre hors piste
+                  </label>
+                  {planned ? <fieldset className="namib-choices" lang="fr">
+                    <legend>Itinéraires simulés</legend>
+                    {planned.offset > 10 && <p className="namib-location">Point ramené à la piste à {Math.round(planned.offset)} m.</p>}
+                    {planned.options.map((item, index) => (
+                      <label key={item.profile} className={option === index ? 'namib-choice is-selected' : 'namib-choice'}>
+                        <input type="radio" name="namib-route" checked={option === index} onChange={() => {
+                          setOption(index)
+                          setChecked((current) => [current[0], current[1], false])
+                        }} />
+                        <strong>{routeLabels[item.profile]}</strong>
+                        <small>{Math.ceil(item.minutes)} min · {(item.meters / 1000).toFixed(1)} km</small>
+                      </label>
+                    ))}
+                    {planned.options.length > 1 && <p className="namib-location">Le détour réduit le passage sur la piste exposée du scénario.</p>}
+                    {selectedPlan?.profile === 'off-track' && <p className="namib-location">Trajet direct simulé. Terrain et dangers non évalués.</p>}
+                  </fieldset> : <fieldset className="namib-choices">
                     <legend>Choose a route</legend>
                     {destinations[destination].routes.map((id) => (
                       <label key={id} className={route === id ? 'namib-choice is-selected' : 'namib-choice'}>
@@ -166,7 +266,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                         <strong>{routes[id].name}</strong><small>{routes[id].minutes} min</small>
                       </label>
                     ))}
-                  </fieldset>
+                  </fieldset>}
                   <fieldset className="namib-checklist">
                     <legend>Before departure <span>{completed}/3</span></legend>
                     {checklist.map((item, index) => (
@@ -183,7 +283,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                 </>
               ) : (
                 <div className="namib-progress">
-                  <div><strong>{routes[route].name}</strong><span>{progress}%</span></div>
+                  <div><strong>{routeName}</strong><span>{progress}%</span></div>
                   <progress aria-label="Mission progress" value={progress} max={100} />
                   <p>{arrived ? 'The explorer has reached the destination.' : 'Following the simulated expedition route.'}</p>
                 </div>
@@ -196,7 +296,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
               )}
 
               {view === 'field' && !arrived && (
-                <button className="namib-primary" type="button" disabled={completed !== 3} onClick={playOrPause}>
+                <button className="namib-primary" type="button" disabled={completed !== 3 || picking} onClick={playOrPause}>
                   <Icon name={playing ? 'pause' : 'play'} size={19} />
                   {playing ? 'Pause mission' : started ? 'Resume mission' : 'Start mission'}
                 </button>
@@ -250,6 +350,41 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                 <div><span><Icon name="radio" size={17} /> Signal</span><strong>{selectedRobot.id === 'CH2019' ? '−71' : '−68'} dBm</strong></div>
                 <div><span><Icon name="pin" size={17} /> Position</span><strong>{positions[selectedRobot.id].map((value) => value.toFixed(4)).join(', ')}</strong></div>
               </div>
+              {view === 'field' && <fieldset className="namib-robot-commands" lang="fr">
+                <legend>Commandes simulées</legend>
+                {activeOrder && <p role="status" className="namib-location">{
+                  activeOrder.kind === 'stopped' ? 'À l’arrêt' : activeOrder.kind === 'patrol' ? 'En ronde' : roverMoving(activeOrder, now) ? 'En route' : 'Point atteint'
+                }</p>}
+                <div className="namib-robot-actions">
+                  <button type="button" className="namib-secondary" onClick={() => {
+                    setRoverDraft({ kind: 'waypoint' })
+                    showMapOnPhone()
+                  }}>Explorer un point</button>
+                  <button type="button" className="namib-secondary" onClick={() => setRoverDraft({
+                    kind: 'waypoint', target: planned?.position ?? routes[route].points.at(-1),
+                  })}>Même destination</button>
+                  <button type="button" className="namib-secondary" onClick={() => setRoverDraft({ kind: 'patrol' })}>Ronde autour de moi</button>
+                  <button type="button" className="namib-secondary" onClick={() => {
+                    const id = selectedRobot.id
+                    setOrders((current) => ({ ...current, [id]: { kind: 'stopped', position: positions[id] } }))
+                    setRoverDraft(null)
+                  }}>Arrêter le robot</button>
+                </div>
+                {roverDraft?.kind === 'patrol' && <label className="namib-radius">
+                  Rayon de ronde
+                  <select value={patrolRadius} onChange={(event) => setPatrolRadius(Number(event.currentTarget.value))}>
+                    {[50, 100, 200].map((value) => <option key={value} value={value}>{value} m</option>)}
+                  </select>
+                </label>}
+                {roverDraft?.kind === 'waypoint' && roverDraft.target && <p className="namib-radius">
+                  Objectif <strong>{roverDraft.target.map((value) => value.toFixed(4)).join(', ')}</strong>
+                </p>}
+                {roverDraft && <div className="namib-robot-actions">
+                  <button type="button" className="namib-primary" disabled={roverDraft.kind === 'waypoint' && !roverDraft.target}
+                    onClick={() => dispatchRover(selectedRobot.id, roverDraft)}>Confirmer l’envoi</button>
+                  <button type="button" className="namib-secondary" onClick={() => setRoverDraft(null)}>Annuler</button>
+                </div>}
+              </fieldset>}
               {selectedRobot.id === 'CH2019' && reported && (
                 <button className="namib-primary" type="button" onClick={() => openPanel('incident')}>Open latest observation <Icon name="arrow" size={19} /></button>
               )}
