@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from app.deps import Log, Now
 from app.simulator import Simulator, Snapshot
 
-Kind = Literal["heat_stroke", "dehydration", "sandstorm", "snake", "robot_battery", "manual"]
+Kind = Literal["heat_stroke", "dehydration", "sandstorm", "snake", "robot_battery", "vigilance", "manual"]
 Severity = Literal["info", "warning", "critical"]
 
 HEAT_STROKE_CRITICAL_C = 38.5
@@ -136,7 +136,8 @@ def get_store(request: Request) -> AlertStore:
 Store = Annotated[AlertStore, Depends(get_store)]
 
 
-def _record(store: AlertStore, data: AlertIn, at: datetime, log) -> Alert:
+def record(store: AlertStore, data: AlertIn, at: datetime, log) -> Alert:
+    """Store an alert and log it (critical = ERROR). Use this from other modules too."""
     alert = store.add(data, at)
     level = "ERROR" if data.severity == "critical" else "WARN"
     log.log(level, data.message, component="alerts", kind=data.kind, source=data.source, alert_id=alert.id)
@@ -151,7 +152,7 @@ def list_alerts(store: Store, active_only: bool = False) -> list[Alert]:
 @router.post("", status_code=201)
 def create_alert(data: AlertIn, store: Store, now: Now, log: Log) -> Alert:
     """Push an alert (robot, HQ, or the explorer himself)."""
-    return _record(store, data, now(), log)
+    return record(store, data, now(), log)
 
 
 @router.post("/evaluate")
@@ -160,7 +161,7 @@ def evaluate_now(request: Request, store: Store, now: Now, log: Log) -> list[Ale
     sim: Simulator = request.app.state.sim
     at = now()
     return [
-        _record(store, data, at, log)
+        record(store, data, at, log)
         for data in evaluate(sim.snapshot(at))
         if not store.is_active(data.kind, data.source)
     ]
