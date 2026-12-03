@@ -326,6 +326,42 @@ void main() {
 }
 `
 
+// A request on the track, and the flash of the gate that takes it in or throws it back: a disc
+// of light that always faces the eye, as readable at noon as at night.
+export const ORB_VERTEX = /* glsl */ `#version 300 es
+precision highp float;
+in vec3 position;
+in vec2 corner;
+in vec4 look;
+in float fade;
+uniform mat4 viewMatrix, projectionMatrix;
+out vec2 vCorner;
+out vec3 vColour;
+out float vFade;
+void main() {
+  vec4 eye = viewMatrix * vec4(position, 1.);
+  eye.xy += corner * look.a;
+  vCorner = corner;
+  vColour = look.rgb;
+  vFade = fade;
+  gl_Position = projectionMatrix * eye;
+}
+`
+
+export const ORB_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vCorner;
+in vec3 vColour;
+in float vFade;
+out vec4 colour;
+void main() {
+  float r = length(vCorner);
+  float core = smoothstep(.46, .38, r);
+  float halo = .55 * pow(max(0., 1. - r), 2.);
+  colour = vec4(mix(vColour, vec3(1.), .55 * smoothstep(.3, .0, r)), max(core, halo) * vFade);
+}
+`
+
 // Sand carried by the wind across the whole picture: a few threads on a calm day, a veil in a storm.
 export const DUST_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;

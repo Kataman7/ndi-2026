@@ -160,6 +160,8 @@ function useNamibHour(serverTime: string | undefined): number {
   return namibHour(serverTime ?? now)
 }
 
+const NO_EVENTS: McpEvent[] = []
+
 // The scene's clock can be taken in hand: drag the sun, move the slider, or play a whole day.
 function useSceneClock(real: number) {
   const [manual, setManual] = useState<number | null>(null)
@@ -228,7 +230,16 @@ export function Assistant() {
         onPointerUp={release}
         onPointerLeave={release}
       >
-        <World hour={hour} snap={snap} colours={colours.vars} night={colours.night} />
+        <World
+          hour={hour}
+          snap={snap}
+          colours={colours.vars}
+          night={colours.night}
+          events={feed?.events ?? NO_EVENTS}
+          cut={info?.link_active === false}
+          selected={focus}
+          onSelect={setFocus}
+        />
         <div className="ia-hero-text">
           <h1>Liaison IA</h1>
           <div className="ia-card">

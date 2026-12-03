@@ -4,15 +4,26 @@
 
 import { Camera, Geometry, Mat4, Mesh, Program, Renderer, Transform, Triangle, Vec3 } from 'ogl'
 import type { Shape } from './build'
-import { along, AWAY, ROUTES, SITES, type Spot } from './geo'
+import { STOPS } from '../gates'
+import { rgb } from './build'
+import { along, AWAY, RIGHT, ROUTES, SITES, type Spot } from './geo'
 import * as glsl from './glsl'
 import { ELIM, heightAt } from './land'
-import { actor, scenery, SPOTS } from './pieces'
+import { actor, BARRIER_POST, BARRIER_YAW, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
+import { flight, GATES, onTrack, TONES, type Signal } from './trail'
 
-export type Look = { hour: number; colours: Record<string, string>; night: number; storm: boolean; wind: number; walking: boolean }
+export type Look = {
+  hour: number
+  colours: Record<string, string>
+  night: number
+  storm: boolean
+  wind: number
+  walking: boolean
+  cut: boolean // the AI link is cut: the barrier is down
+}
 export type Pin = { x: number; y: number; seen: boolean }
-export const PIN_IDS = ['sun', 'camp', 'summit', 'canyon', 'explorer', 'rover', 'scout'] as const
+export const PIN_IDS = ['sun', 'camp', 'summit', 'canyon', 'explorer', 'rover', 'scout', ...STOPS.map((s) => `stop-${s.id}` as const)] as const
 export type Pins = Record<(typeof PIN_IDS)[number], Pin>
 export type Stage = {
   show(look: Look): void
@@ -20,6 +31,8 @@ export type Stage = {
   turn(dx: number, dy: number): void
   sway(px: number): void
   rest(asleep: boolean): void
+  signal(request: Signal): void // a request leaves the relay
+  focus(stop: number | null): void // fly to a checkpoint, or back home
   dispose(): void
 }
 
@@ -86,6 +99,22 @@ export function cast(seconds: number, walking: boolean) {
 }
 
 const LAMPS = { camp: [0.093, 0.032, 0.014], rover: 0.078, scout: 0.06 }
+const FLIGHTS = 10 // requests in the air at once
+const SPACING = 0.28 // seconds between two requests leaving the relay
+
+// Where the eye stands to look at a checkpoint from close by.
+export function closeUp(stop: number, wide: boolean): { eye: number[]; target: number[] } {
+  const [gx, gz] = GATES[stop]
+  const gy = heightAt(gx, gz)
+  const back = Math.hypot(HOME.eye[0] - gx, HOME.eye[2] - gz)
+  const [ex, ez] = [(HOME.eye[0] - gx) / back, (HOME.eye[2] - gz) / back]
+  // On wide screens the checkpoint stands right of the instrument card: the eye looks to its left.
+  const aside = wide ? 0.11 : 0
+  return {
+    eye: [gx + ex * 0.44 - RIGHT[0] * aside, gy + 0.1, gz + ez * 0.44 - RIGHT[1] * aside],
+    target: [gx - RIGHT[0] * aside, gy + 0.045, gz - RIGHT[1] * aside],
+  }
+}
 
 export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => void): Stage {
   const renderer = new Renderer({ canvas, antialias: true, dpr: Math.min(window.devicePixelRatio || 1, 1.5) })
@@ -143,6 +172,9 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
   }
   stand(scenery())
   const actors = { explorer: stand(actor('explorer')), rover: stand(actor('rover')), scout: stand(actor('scout')) }
+  const arm = stand(actor('barrier'))
+  arm.position.set(BARRIER_POST[0], heightAt(BARRIER_POST[0], BARRIER_POST[1]) + 0.043, BARRIER_POST[1])
+  arm.rotation.y = BARRIER_YAW
 
   // Lamps at night: the lantern of the camp and its pool of light, the beacons of the robots.
   const lamps = [
@@ -165,6 +197,33 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     for (let k = 0; k < 6; k++) lampAt.set([x, y, z], i * 18 + k * 3)
   }
 
+  // Requests on the track, and the flash of each checkpoint.
+  const orbCount = FLIGHTS + GATES.length
+  const orbAt = new Float32Array(orbCount * 18)
+  const orbLook = new Float32Array(orbCount * 24)
+  const orbFade = new Float32Array(orbCount * 6)
+  const orbs = new Geometry(gl, {
+    position: { size: 3, data: orbAt },
+    corner: { size: 2, data: new Float32Array(Array.from({ length: orbCount }, () => corners).flat()) },
+    look: { size: 4, data: orbLook },
+    fade: { size: 1, data: orbFade },
+  })
+  new Mesh(gl, {
+    geometry: orbs,
+    program: program(glsl.ORB_VERTEX, glsl.ORB_FRAGMENT, { transparent: true, depthWrite: false }),
+    frustumCulled: false,
+    renderOrder: 3,
+  }).setParent(scene)
+  const orb = (i: number, at: number[], tint: number[], size: number, fade: number) => {
+    for (let k = 0; k < 6; k++) {
+      orbAt.set(at, i * 18 + k * 3)
+      orbLook.set([...tint, size], i * 24 + k * 4)
+      orbFade[i * 6 + k] = fade
+    }
+  }
+  const flights: { request: Signal; born: number }[] = []
+  let slot = 0 // when the next request may leave the relay
+
   new Mesh(gl, {
     geometry: new Triangle(gl),
     program: program(glsl.SKY_VERTEX, glsl.DUST_FRAGMENT, { transparent: true, depthTest: false, depthWrite: false }),
@@ -180,22 +239,29 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
   let last = 0
   let painted = -1000
   let storm = 0
-  const angle = { now: 0, goal: 0, sway: 0 }
-  const lift = { now: 0, goal: 0 }
+  let closed = 0 // 0 when the barrier is up, 1 when it is down
+  let focused: number | null = null
+  const angle = { goal: 0, sway: 0 }
+  const lift = { goal: 0 }
+  const pose = { eye: [...HOME.eye], target: [...HOME.target] }
   const span = { left: 0, right: 0 } // bearings of the sun's course across the frame
   const probe = new Vec3()
   const pins = Object.fromEntries(PIN_IDS.map((id) => [id, { x: 0, y: 0, seen: false }])) as Pins
 
-  // Where the eye stands for a given turn of the model, and what it sees.
-  const aim = (turn: number, raise: number) => {
+  // Where the eye stands at home for a given turn of the model, and what it looks at.
+  const home = (turn: number, raise: number) => {
     const [ex, ey, ez] = HOME.eye
     const [tx, ty, tz] = HOME.target
     const dx = ex - tx
     const dz = ez - tz
     const c = Math.cos(turn)
     const s = Math.sin(turn)
-    camera.position.set(tx + dx * c - dz * s, ey + raise * 1.6, tz + dx * s + dz * c)
-    camera.lookAt([tx, ty - raise * 0.25, tz])
+    return { eye: [tx + dx * c - dz * s, ey + raise * 1.6, tz + dx * s + dz * c], target: [tx, ty - raise * 0.25, tz] }
+  }
+  const wanted = () => (focused === null ? home(angle.goal + angle.sway, lift.goal) : closeUp(focused, width > 700))
+  const aim = ({ eye, target }: { eye: number[]; target: number[] }) => {
+    camera.position.set(eye[0], eye[1], eye[2])
+    camera.lookAt(target as [number, number, number])
     camera.updateMatrixWorld()
   }
 
@@ -207,7 +273,7 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
 
   const frameCamera = () => {
     camera.perspective({ aspect: width / height })
-    aim(0, 0)
+    aim(home(0, 0))
     // On wide screens the sun keeps to the right of the instrument card.
     span.left = bearingAt(width > 700 ? 0.3 : -0.75)
     span.right = bearingAt(0.9)
@@ -275,7 +341,34 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     light(3, actors.scout.position.x, actors.scout.position.y + LAMPS.scout, actors.scout.position.z)
     halos.attributes.position.needsUpdate = true
 
-    aim(angle.now + angle.sway, lift.now)
+    // The barrier comes down when a person cuts the link.
+    arm.rotation.z = 1.35 * (1 - closed)
+
+    // Each request in the air, then the flash of each checkpoint it reached.
+    const flashes = GATES.map(() => ({ power: 0, tint: [0, 0, 0] }))
+    for (let i = 0; i < FLIGHTS; i++) {
+      const one = flights[i]
+      const age = one ? seconds - one.born : -1
+      if (!one || age < 0) {
+        orb(i, [0, 0, 0], [0, 0, 0], 0, 0)
+        continue
+      }
+      const { part, fade, flash } = flight(one.request, age)
+      const [x, z] = onTrack(part)
+      const tint = rgb(TONES[one.request.tone])
+      orb(i, [x, heightAt(x, z) + 0.04, z], tint, 0.03, fade)
+      const gate = flashes[one.request.cut ? 0 : one.request.end]
+      if (flash > gate.power) Object.assign(gate, { power: flash, tint })
+      const warned = one.request.flagged === undefined ? null : flashes[one.request.flagged]
+      const near = 1 - Math.min(1, Math.abs(part - (one.request.flagged ?? 0)) / 0.6)
+      if (warned && near > warned.power) Object.assign(warned, { power: near, tint: rgb(TONES.flagged) })
+    }
+    GATES.forEach(([x, z], i) => orb(FLIGHTS + i, [x, heightAt(x, z) + 0.1, z], flashes[i].tint, 0.05 + 0.07 * flashes[i].power, flashes[i].power * 0.85))
+    orbs.attributes.position.needsUpdate = true
+    orbs.attributes.look.needsUpdate = true
+    orbs.attributes.fade.needsUpdate = true
+
+    aim(pose)
     u.uUnproject.value.inverse(camera.projectionViewMatrix)
     renderer.render({ scene, camera })
 
@@ -288,6 +381,10 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     pin('explorer', actors.explorer.position.x, actors.explorer.position.y + 0.09, actors.explorer.position.z)
     pin('rover', actors.rover.position.x, actors.rover.position.y + 0.095, actors.rover.position.z)
     pin('scout', actors.scout.position.x, actors.scout.position.y + 0.085, actors.scout.position.z)
+    STOPS.forEach((stop, i) => {
+      const [x, z] = GATES[i]
+      pin(`stop-${stop.id}`, x, heightAt(x, z) + (i === 0 ? 0.165 : i === STOPS.length - 1 ? 0.15 : 0.118), z)
+    })
     onPins(pins)
   }
 
@@ -296,13 +393,20 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     if (asleep) return
     const dt = Math.min(0.1, (time - last) / 1000)
     last = time
-    const ease = 1 - Math.exp(-dt * 7)
-    const moving = Math.abs(angle.goal - angle.now) + Math.abs(lift.goal - lift.now) > 0.0004
-    if (moving) {
-      angle.now += (angle.goal - angle.now) * ease
-      lift.now += (lift.goal - lift.now) * ease
+    // The eye glides to where it is wanted: home, turned by a person, or close to a checkpoint.
+    const goal = wanted()
+    const ease = 1 - Math.exp(-dt * 4.5)
+    let gap = 0
+    for (const part of ['eye', 'target'] as const) {
+      for (let i = 0; i < 3; i++) {
+        gap += Math.abs(goal[part][i] - pose[part][i])
+        pose[part][i] += (goal[part][i] - pose[part][i]) * ease
+      }
     }
+    const moving = gap > 0.0006
     storm += ((look?.storm ? 1 : 0) - storm) * (1 - Math.exp(-dt * 1.5))
+    closed += ((look?.cut ? 1 : 0) - closed) * (1 - Math.exp(-dt * 6))
+    while (flights.length && flight(flights[0].request, time / 1000 - flights[0].born).over) flights.shift()
     if (!dirty && !moving && time - painted < FRAME_MS) return
     dirty = false
     painted = time
@@ -333,6 +437,15 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     rest(sleep) {
       asleep = sleep
       dirty = true
+    },
+    signal(request) {
+      const now = last / 1000
+      slot = Math.max(now, slot) + SPACING
+      flights.push({ request, born: slot })
+      if (flights.length > FLIGHTS) flights.shift()
+    },
+    focus(stop) {
+      focused = stop
     },
     dispose() {
       cancelAnimationFrame(frame)

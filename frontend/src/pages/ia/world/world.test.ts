@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import type { McpEvent } from '../../../api'
 import { camp, routes } from '../../../namib/mission'
 import { Shape, rgb } from './build'
 import { along, ROUTES, SITES, stage, toModel } from './geo'
 import { CANYON, ELIM, heightAt, land, onPan, PAN } from './land'
 import { actor, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
-import { cast, grid } from './stage'
+import { cast, closeUp, grid } from './stage'
+import { BARRIER, flight, fresh, GATES, heading, onTrack } from './trail'
 
 describe('the model shares the map of the mission', () => {
   it('puts the camp at the origin, in kilometres', () => {
@@ -257,5 +259,72 @@ describe('the three that move', () => {
       expect(Math.hypot(at[0] - SPOTS.patrol[0], at[1] - SPOTS.patrol[1])).toBeCloseTo(0.12, 6)
     }
     expect(cast(0, false).scout.at).not.toEqual(cast(5, false).scout.at)
+  })
+})
+
+describe('the line of defense on the model', () => {
+  it('runs from the relay, on the left of the stage, to the camp', () => {
+    expect(GATES).toHaveLength(7)
+    expect(Math.hypot(...GATES[6])).toBeLessThan(1e-9)
+    expect(Math.hypot(...GATES[0])).toBeGreaterThan(0.5)
+    for (let i = 1; i < 7; i++) expect(Math.hypot(...GATES[i])).toBeLessThan(Math.hypot(...GATES[i - 1])) // ever closer to the camp
+    expect(onTrack(0)).toEqual(GATES[0])
+    expect(onTrack(-3)).toEqual(GATES[0])
+    expect(Math.hypot(...onTrack(99))).toBeLessThan(1e-9)
+    const half = onTrack(2.5)
+    expect(half[0]).toBeCloseTo((GATES[2][0] + GATES[3][0]) / 2, 9)
+    expect(Math.abs(heading(0) - heading(6))).toBeLessThan(1) // the track does not turn back on itself
+  })
+
+  it('carries an accepted request all the way to the camp', () => {
+    const request = { end: 6, tone: 'ok' as const }
+    expect(flight(request, 0)).toMatchObject({ part: 0, fade: 0, over: false })
+    expect(flight(request, 1.2).part).toBeCloseTo(3, 6)
+    expect(flight(request, 1.2)).toMatchObject({ fade: 1, flash: 0 })
+    const arrived = flight(request, 2.5)
+    expect(arrived.part).toBe(6)
+    expect(arrived.flash).toBeGreaterThan(0.8) // the camp lights up
+    expect(flight(request, 3.2).over).toBe(true)
+  })
+
+  it('stops a refused request short of its gate, and throws it back', () => {
+    const request = { end: 1, tone: 'blocked' as const }
+    const hit = flight(request, 0.31)
+    expect(hit.part).toBeLessThan(1)
+    expect(hit.flash).toBeGreaterThan(0.9)
+    const thrown = flight(request, 0.9)
+    expect(thrown.part).toBeLessThan(hit.part)
+    expect(thrown.over).toBe(false)
+    expect(flight(request, 2).over).toBe(true)
+    expect(flight(request, 2).fade).toBe(0)
+  })
+
+  it('stops everything at the barrier when the link is cut', () => {
+    const request = { end: 0, tone: 'blocked' as const, cut: true }
+    for (const age of [0.1, 0.3, 1, 2]) expect(flight(request, age).part).toBeLessThan(BARRIER)
+  })
+
+  it('sends down the track what is new in the activity feed, oldest first', () => {
+    const event = (id: number, outcome: McpEvent['outcome']): McpEvent => ({ id, at: '', name: 'x', caller: 'ia', outcome, duration_ms: 1, detail: null })
+    const feed = [event(5, 'liaison_coupee'), event(4, 'injection_neutralisee'), event(3, 'refuse'), event(2, 'ok')]
+    expect(fresh([], null)).toEqual({ signals: [], seen: null })
+    // On arrival, only the latest request is replayed.
+    expect(fresh(feed, null)).toEqual({ signals: [{ end: 0, tone: 'blocked', flagged: undefined, cut: true }], seen: 5 })
+    expect(fresh(feed, 5).signals).toEqual([])
+    const news = fresh(feed, 2)
+    expect(news.seen).toBe(5)
+    expect(news.signals.map((s) => [s.end, s.tone, s.flagged])).toEqual([[1, 'blocked', undefined], [6, 'flagged', 4], [0, 'blocked', undefined]])
+  })
+
+  it('brings the eye close to a checkpoint, above the ground', () => {
+    for (const stop of [0, 3, 6]) {
+      const [gx, gz] = GATES[stop]
+      for (const wide of [true, false]) {
+        const { eye, target } = closeUp(stop, wide)
+        expect(Math.hypot(eye[0] - gx, eye[2] - gz)).toBeLessThan(0.6)
+        expect(eye[1]).toBeGreaterThan(heightAt(eye[0], eye[2]) + 0.05)
+        expect(Math.hypot(target[0] - gx, target[2] - gz)).toBeCloseTo(wide ? 0.11 : 0, 2)
+      }
+    }
   })
 })

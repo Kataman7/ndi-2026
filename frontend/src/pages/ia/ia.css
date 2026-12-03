@@ -105,6 +105,20 @@
 }
 .pin-summit b, .pin-canyon b { background: #145ee8; color: #fff; }
 .pin-scout b { background: #fae5bb; color: #804807; }
+/* The sign of each checkpoint, pinned on its gate: click it to fly there */
+.ia-room button.pin-stop {
+  display: block; width: 30px; height: 30px; min-height: 0; margin: -15px 0 0 -15px; padding: 0; border: 0; border-radius: 50%;
+  background: none; cursor: pointer; pointer-events: auto; transition: none;
+}
+.ia-room button.pin-stop[hidden] { display: none; }
+.ia-room button.pin-stop:hover { filter: none; }
+.pin-stop span {
+  display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; box-sizing: border-box;
+  background: #faf8f1; color: #103d2c; border: 2px solid #103d2c; box-shadow: 0 2px 7px #142b2480;
+  transition: scale .15s ease, background-color .15s ease, color .15s ease;
+}
+.pin-stop:hover span { scale: 1.15; }
+.pin-stop.is-open span { background: #103d2c; color: #faf8f1; scale: 1.15; }
 .ia-hero-text { position: relative; z-index: 1; order: -1; box-sizing: content-box; max-width: 34rem; padding: 2.25rem 0 0 var(--gutter); pointer-events: none; }
 .ia-hero-text > * { pointer-events: auto; }
 .ia-card {

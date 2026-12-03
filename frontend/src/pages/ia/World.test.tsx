@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { McpEvent } from '../../api'
 import { with3d } from '../../test/fakeGl'
 import { serveApi, snapshot } from '../../test/fixtures'
 import { Assistant } from '../Assistant'
@@ -11,9 +12,15 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// jsdom lays nothing out: give the scene a size, so that things have a place on screen.
+const sized = () => {
+  vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(1000)
+  vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(500)
+}
+
 const look = (hour: number) => {
   const p = palette(hour)
-  return { hour, colours: p.vars, night: p.night }
+  return { hour, colours: p.vars, night: p.night, events: [] as McpEvent[], cut: false, selected: null, onSelect: () => {} }
 }
 
 describe('the scene at the top of the IA page', () => {
@@ -77,33 +84,36 @@ describe('the scene at the top of the IA page', () => {
 
   it('turns when a person drags the ground, and sways with the pointer', async () => {
     const gpu = with3d()
-    const painted = () => gpu.draws.filter((d) => d === 'elements').length
+    sized()
     const { container } = render(<World {...look(13)} snap={null} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     const box = container.querySelector('.world') as HTMLElement
     box.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect
+    const camp = container.querySelector('.pin-camp') as HTMLElement
+    const glide = () => {
+      for (let i = 0; i < 80; i++) gpu.frame(40) // long enough for the eye to come to rest
+      return camp.style.transform
+    }
     await gpu.settle()
-    gpu.frame()
-    expect(painted()).toBe(1)
+    const home = glide()
 
-    fireEvent.pointerMove(box, { clientX: 800 }) // sway
-    gpu.frame(1)
-    expect(painted()).toBe(2)
+    fireEvent.pointerMove(box, { clientX: 800 }) // the model sways a little with the pointer
+    const swayed = glide()
+    expect(swayed).not.toBe(home)
 
     // Grabbing the sun does not turn the model.
-    fireEvent.pointerDown(container.querySelector('.sun-handle') as Element, { clientX: 700, clientY: 100 })
+    fireEvent.pointerDown(container.querySelector('.sun-handle') as Element, { clientX: 800, clientY: 100 })
     fireEvent.pointerUp(box)
-    gpu.frame(1)
-    expect(painted()).toBe(2)
+    expect(glide()).toBe(swayed)
 
-    // Dragging the ground does, and the camera keeps easing toward where it was sent.
-    fireEvent.pointerDown(container.querySelector('canvas') as Element, { clientX: 500, clientY: 300 })
-    fireEvent.pointerMove(box, { clientX: 620, clientY: 260 })
+    // Dragging the ground does.
+    fireEvent.pointerDown(container.querySelector('canvas') as Element, { clientX: 800, clientY: 300 })
+    fireEvent.pointerMove(box, { clientX: 920, clientY: 260 })
     fireEvent.pointerLeave(box)
-    gpu.frame(1)
-    gpu.frame(1)
-    gpu.frame(1)
-    expect(painted()).toBe(5)
+    const turned = glide()
+    expect(turned).not.toBe(swayed)
+    const x = (transform: string) => Number(/translate\(([-\d.]+)px/.exec(transform)?.[1])
+    expect(Math.abs(x(turned) - x(swayed))).toBeGreaterThan(Math.abs(x(swayed) - x(home)))
   })
 
   it('rests when scrolled out of sight and follows the size of its box', async () => {
@@ -125,6 +135,47 @@ describe('the scene at the top of the IA page', () => {
     unmount()
     gpu.frame(60)
     expect(painted()).toBe(3)
+  })
+
+  it('flies to a checkpoint when its sign is clicked, and sends requests down the track', async () => {
+    const gpu = with3d()
+    sized()
+    const chosen = vi.fn()
+    const event = (id: number, outcome: McpEvent['outcome']): McpEvent => ({ id, at: '', name: 'x', caller: 'ia', outcome, duration_ms: 1, detail: null })
+    const { container, rerender } = render(<World {...look(13)} snap={snapshot} onSelect={chosen} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    await gpu.settle()
+    gpu.frame()
+    const sign = container.querySelector('[data-pin="stop-cle"]') as HTMLElement
+    expect(sign.getAttribute('tabindex')).toBe('-1') // the keyboard path is the trail below the scene
+    const home = sign.style.transform
+
+    fireEvent.click(sign)
+    expect(chosen).toHaveBeenLastCalledWith('cle')
+    rerender(<World {...look(13)} snap={snapshot} onSelect={chosen} selected="cle" cut events={[event(2, 'refuse'), event(1, 'ok')]} />)
+    await gpu.settle()
+    for (let i = 0; i < 60; i++) gpu.frame(40)
+    expect(sign.className).toContain('is-open')
+    expect(sign.style.transform).not.toBe(home) // the eye has moved: the sign is elsewhere on screen
+    fireEvent.click(sign)
+    expect(chosen).toHaveBeenLastCalledWith(null)
+
+    // New requests keep coming; the model keeps drawing.
+    rerender(<World {...look(13)} snap={snapshot} onSelect={chosen} events={Array.from({ length: 14 }, (_, i) => event(20 - i, i % 2 ? 'ok' : 'injection_neutralisee'))} />)
+    await gpu.settle()
+    for (let i = 0; i < 120; i++) gpu.frame(40)
+    expect(sign.style.transform).toBe(home) // and the eye is back home
+  })
+
+  it('filters the logbook when a sign of the 3D model is clicked', async () => {
+    with3d()
+    serveApi()
+    const { container } = render(<Assistant />)
+    await screen.findByText(/il faut la clé opérateur\./)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    expect(container.querySelectorAll('.ia-log li')).toHaveLength(3)
+    fireEvent.click(container.querySelector('[data-pin="stop-cle"]') as Element)
+    await vi.waitFor(() => expect(container.querySelectorAll('.ia-log li')).toHaveLength(1))
   })
 
   it('lets a person drag the 3D sun to change the hour', async () => {

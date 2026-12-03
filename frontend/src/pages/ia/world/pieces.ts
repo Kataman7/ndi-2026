@@ -6,6 +6,7 @@
 import { ROUTES, SITES, stage, type Spot } from './geo'
 import { ELIM, heightAt, PAN } from './land'
 import { Shape, type Vec } from './build'
+import { BARRIER, GATES, heading, onTrack } from './trail'
 
 // Metres become kilometres, magnified so a pawn reads from the eye's distance.
 const PAWN = 0.03
@@ -18,7 +19,7 @@ export const SPOTS = {
   rover: stage(0.31, -0.07),
   patrol: stage(0.52, -0.14), // CH2019 circles this point
   acacia: stage(0.6, -0.24),
-  quiver: stage(-0.44, -0.24),
+  quiver: stage(-0.56, 0.5),
   summit: ELIM,
   canyon: SITES.canyon,
 }
@@ -30,7 +31,7 @@ const C = {
   hull: '#ece4d2', cargo: '#b58a55', wheel: '#2b2622', metal: '#8d8a82', beacon: '#7dffa8', lens: '#9fe3ff',
   bark: '#4a3426', leaf: '#5d8648', leafLight: '#7aa055', quiverBark: '#cdb78d', quiverLeaf: '#6f9463',
   dead: '#2e2019', strap: '#4f7446', strapDry: '#8a8a4a', rock: '#8a6a55', grass: '#c9a25a', oryx: '#3a2a26', horn: '#241a17',
-  track: '#fff3dc',
+  track: '#fff3dc', post: '#7a5638', beam: '#5b3f2a', plate: '#faf8f1', pine: '#103d2c', stone: '#5a4030', red: '#c8432b', white: '#fbf6ea', alarm: '#ff5a3c',
 }
 
 function tent(s: Shape) {
@@ -107,12 +108,17 @@ function deadTree(s: Shape, lean: number) {
   s.limb([0.7, 3.0, -0.1], [1.7, 3.0, 0.5], 0.07, 0.02, C.dead, 4)
 }
 
+// Long strap leaves that arch out of a low stump and lie on the sand.
 function welwitschia(s: Shape) {
-  s.ball([0, 0.12, 0], [0.4, 0.2, 0.4], C.bark)
-  for (const side of [-1, 1]) {
-    const strap: Vec[] = [[0.2 * side, 0.2, -0.45], [1.5 * side, 0.55, -0.6], [2.9 * side, 0.08, -0.35], [2.9 * side, 0.08, 0.35], [1.5 * side, 0.55, 0.6], [0.2 * side, 0.2, 0.45]]
-    s.face([strap[0], strap[1], strap[4], strap[5]], C.strap)
-    s.face([strap[1], strap[2], strap[3], strap[4]], C.strapDry)
+  s.ball([0, 0.1, 0], [0.35, 0.16, 0.35], C.bark)
+  for (const turn of [0, 0.5, 2.9, 3.6, 1.7, 4.8]) {
+    const out = (reach: number, up: number, half: number, side: number): Vec => [
+      Math.cos(turn) * reach - Math.sin(turn) * half * side,
+      up,
+      Math.sin(turn) * reach + Math.cos(turn) * half * side,
+    ]
+    s.face([out(0.2, 0.14, 0.17, -1), out(1.3, 0.34, 0.2, -1), out(1.3, 0.34, 0.2, 1), out(0.2, 0.14, 0.17, 1)], C.strap)
+    s.face([out(1.3, 0.34, 0.2, -1), out(2.7, 0.03, 0.05, -1), out(2.7, 0.03, 0.05, 1), out(1.3, 0.34, 0.2, 1)], C.strapDry)
   }
 }
 
@@ -152,21 +158,53 @@ function dashes(s: Shape, points: Spot[]) {
   }
 }
 
+// A gate of the line of defense: two posts, a beam, a plate where its sign is pinned.
+function gate(s: Shape) {
+  for (const x of [-1.15, 1.15]) s.limb([x, 0, 0], [x, 2.7, 0], 0.16, 0.13, C.post, 5)
+  s.box([0, 2.8, 0], [2.9, 0.3, 0.34], C.beam)
+  s.limb([0, 2.95, 0], [0, 3.05, 0], 0.62, 0.62, C.pine, 8)
+}
+
+// The relay where the requests of the assistants arrive: a mast, a dish, a red light.
+function relay(s: Shape) {
+  s.limb([0, 0, 0], [0, 4.6, 0], 0.2, 0.08, C.metal, 5)
+  s.limb([-0.9, 0, 0.5], [0, 2.4, 0], 0.06, 0.05, C.metal, 4)
+  s.limb([0.9, 0, 0.5], [0, 2.4, 0], 0.06, 0.05, C.metal, 4)
+  s.limb([0, 0, -1], [0, 2.4, 0], 0.06, 0.05, C.metal, 4)
+  s.ball([0.25, 3.7, 0.5], [0.75, 0.75, 0.22], C.plate)
+  s.ball([0, 4.75, 0], [0.16, 0.16, 0.16], C.alarm, 1)
+}
+
+// The stones of the track, from the relay to the camp, and the post of the barrier.
+function track(s: Shape) {
+  for (let part = 0.12; part < GATES.length - 1.25; part += 0.2) {
+    const [x, z] = onTrack(part)
+    s.place([x, heightAt(x, z), z], part * 5, PAWN, () => s.limb([0, 0, 0], [0, 0.1, 0], 0.26, 0.22, C.stone, 6), false)
+  }
+  s.place(onGround(BARRIER_POST), heading(0), PAWN, () => s.limb([0, 0, 0], [0, 1.5, 0], 0.2, 0.16, C.pine, 5))
+}
+
+// The barrier stands on the left of the track; its arm reaches across.
+const [bx, bz] = onTrack(BARRIER)
+const side = heading(0) + Math.PI / 2
+export const BARRIER_POST: Spot = [bx - Math.sin(side) * 0.045, bz - Math.cos(side) * 0.045]
+export const BARRIER_YAW = heading(0)
+
 // Everything that does not move, in one mesh.
 export function scenery(): Shape {
   const s = new Shape()
   s.place(onGround(SPOTS.tent), 2.6, PAWN, () => tent(s))
   s.place(onGround(SPOTS.acacia), 0.4, PAWN * 1.05, () => acacia(s))
   s.place(onGround(SPOTS.quiver), 1.1, PAWN, () => quiver(s))
-  s.place(onGround(stage(0.02, -0.36)), 0.6, PAWN * 1.4, () => welwitschia(s))
-  s.place(onGround(stage(-0.2, -0.28)), 0, PAWN, () => s.ball([0, 0.3, 0], [1.5, 0.7, 1.1], C.rock))
+  s.place(onGround(stage(0.4, 0.12)), 0.6, PAWN * 1.2, () => welwitschia(s))
+  s.place(onGround(stage(-0.52, 0.3)), 0, PAWN, () => s.ball([0, 0.3, 0], [1.5, 0.7, 1.1], C.rock))
   s.place(onGround(stage(0.95, -0.2)), 1, PAWN, () => s.ball([0, 0.2, 0], [1.0, 0.5, 0.8], C.rock))
   const pan: Spot = [PAN.x, PAN.z]
   for (const [right, away, lean, turn] of [[-0.24, 0.02, -1, 0.3], [0.03, -0.05, 1, 1.4], [0.27, 0.05, -0.5, 2.5]]) {
     const [ox, oz] = stage(right, away)
     s.place(onGround([pan[0] + ox, pan[1] + oz]), turn, PAWN * 1.15, () => deadTree(s, lean))
   }
-  for (const [i, [right, away]] of [[-0.75, -0.42], [-0.05, -0.5], [0.5, -0.5], [0.86, -0.42], [0.2, 0.2], [-0.4, 0.12], [1.1, 0.05], [-0.9, -0.1]].entries()) {
+  for (const [i, [right, away]] of [[-0.62, 0.02], [0.12, -0.42], [0.5, -0.5], [0.86, -0.42], [0.2, 0.2], [-0.4, 0.12], [1.1, 0.05], [-0.9, -0.1]].entries()) {
     s.place(onGround(stage(right, away)), i, PAWN, () => {
       for (const [x, z] of [[-0.25, 0], [0, 0.2], [0.25, -0.05], [0.1, -0.2]]) s.limb([x * 0.6, 0, z * 0.6], [x * 1.6, 0.9, z * 1.6], 0.05, 0.01, C.grass, 3)
     })
@@ -179,13 +217,20 @@ export function scenery(): Shape {
     s.place(onGround([ELIM[0] + ox, ELIM[1] + oz]), turn, PAWN * 1.5, () => oryx(s), false)
   }
   s.place([0, 0, 0], 0, 1, () => Object.values(ROUTES).forEach((points) => dashes(s, points)), false)
+  s.place(onGround(GATES[0]), 0.4, PAWN, () => relay(s))
+  for (let i = 1; i < GATES.length - 1; i++) s.place(onGround(GATES[i]), heading(i), PAWN, () => gate(s))
+  track(s)
   return s
 }
 
 // The three that move, each in its own mesh, built around its own feet.
-export function actor(kind: 'explorer' | 'rover' | 'scout'): Shape {
+export function actor(kind: 'explorer' | 'rover' | 'scout' | 'barrier'): Shape {
   const s = new Shape()
-  const make = { explorer: () => explorer(s), rover: () => rover(s), scout: () => scout(s) }[kind]
-  s.place([0, 0, 0], 0, kind === 'explorer' ? PAWN * 1.15 : PAWN, make)
+  // The arm of the barrier, red and white, built from its hinge.
+  const arm = () => {
+    for (let i = 0; i < 6; i++) s.box([0.3 + i * 0.5, 0, 0], [0.5, 0.2, 0.16], i % 2 ? C.white : C.red)
+  }
+  const make = { explorer: () => explorer(s), rover: () => rover(s), scout: () => scout(s), barrier: arm }[kind]
+  s.place([0, 0, 0], 0, kind === 'explorer' ? PAWN * 1.15 : PAWN, make, kind !== 'barrier')
   return s
 }
