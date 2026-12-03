@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
-import { Desert } from './ia/Desert'
 import { HumanControls } from './ia/HumanControls'
 import { endsAt, journey, STOPS, type StopId } from './ia/gates'
 import { palette } from './ia/palette'
 import './ia/ia.css'
 import { Ridge } from './ia/Ridge'
 import { localTime, namibHour, phase, windSeconds } from './ia/scene'
+import { World } from './ia/World'
 
 const CALLERS: Record<string, string> = {
   operateur: 'clé opérateur',
@@ -196,7 +196,7 @@ export function Assistant() {
   const [focus, setFocus] = useState<StopId | null>(null)
   const hero = useRef<HTMLElement>(null)
   const drag = useRef<{ x: number; hour: number } | null>(null)
-  const colours = palette(hour)
+  const colours = useMemo(() => palette(hour), [hour])
   const env = snap?.environment
 
   // Grab the sun (or the moon) and pull it across the sky to change the hour.
@@ -228,7 +228,7 @@ export function Assistant() {
         onPointerUp={release}
         onPointerLeave={release}
       >
-        <Desert hour={hour} snap={snap} />
+        <World hour={hour} snap={snap} colours={colours.vars} night={colours.night} />
         <div className="ia-hero-text">
           <h1>Liaison IA</h1>
           <div className="ia-card">
@@ -260,15 +260,15 @@ export function Assistant() {
                 {clock.free ? 'Revenir à l’heure réelle' : 'Voir 24 h en 20 s'}
               </button>
             </div>
-            <p className="ia-lede">
-              Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et
-              rien ne s'écrit sans votre clic sur « Valider ».
-            </p>
           </div>
         </div>
       </header>
 
       <div className="ia-trail">
+        <p className="ia-lede">
+          Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et rien
+          ne s'écrit sans votre clic sur « Valider ».
+        </p>
         {error && <p className="error">Liaison interrompue : {error}</p>}
         <Ridge
           latest={events[0] ?? null}
