@@ -30,11 +30,12 @@ jobs:
           unzip -q /tmp/ss.zip -d /opt && echo "/opt/sonar-scanner-6.1.0.4477/bin" >> "$GITHUB_PATH"
       - name: Run the three configurations as full branch analyses
         run: |
+          set +e
           K=ndi-2026-khaliha-ala-claude_ndi-2026
           common="-Dsonar.organization=ndi-2026-khaliha-ala-claude -Dsonar.projectKey=$K -Dsonar.host.url=https://sonarcloud.io -Dsonar.scanner.skipJreProvisioning=true -Dsonar.python.version=3.11 -Dsonar.qualitygate.wait=true"
           api() { curl -sS -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/$1"; }
           run() { name=$1; shift
-            sonar-scanner $common -Dsonar.branch.name=exp-$name "$@" > /tmp/$name.log 2>&1; echo "exit=$?" >> /tmp/$name.log
+            rc=0; sonar-scanner $common -Dsonar.branch.name=exp-$name "$@" > /tmp/$name.log 2>&1 || rc=$?; echo "exit=$rc" >> /tmp/$name.log
             rm -rf .scannerwork
             echo "===== $name ====="
             grep -E "files indexed|indexed twice|path heuristic|EXECUTION (SUCCESS|FAILURE)|ERROR|Branch name|exit=" /tmp/$name.log | sed 's/^[0-9:. ]*//'
