@@ -17,6 +17,8 @@ def healthcheck(port: str) -> int:
 
 def main() -> int:
     port = os.environ.get("PORT", "8080")
+    # Loopback by default; the Docker image sets HOST=0.0.0.0 so the port can be published.
+    host = os.environ.get("HOST", "127.0.0.1")
     if sys.argv[1:] == ["healthcheck"]:
         return healthcheck(port)
 
@@ -24,7 +26,7 @@ def main() -> int:
 
     from app.main import create_app
 
-    uvicorn.run(create_app(), host="0.0.0.0", port=int(port), access_log=False)  # noqa: S104
+    uvicorn.run(create_app(), host=host, port=int(port), access_log=False)
     return 0
 
 

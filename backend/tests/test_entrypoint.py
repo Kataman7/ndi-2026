@@ -47,3 +47,13 @@ def test_main_runs_uvicorn(monkeypatch):
     monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.update(kw))
     assert entry.main() == 0
     assert calls["port"] == 9999
+    assert calls["host"] == "127.0.0.1"  # loopback unless HOST says otherwise
+
+
+def test_main_honours_host(monkeypatch):
+    calls = {}
+    monkeypatch.setattr("sys.argv", ["app"])
+    monkeypatch.setenv("HOST", "192.0.2.10")
+    monkeypatch.setattr("uvicorn.run", lambda app, **kw: calls.update(kw))
+    entry.main()
+    assert calls["host"] == "192.0.2.10"
