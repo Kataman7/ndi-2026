@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { VigilanceResult } from '../api'
 import { serveApi, vigilanceEmpty } from '../test/fixtures'
@@ -26,7 +26,9 @@ afterEach(() => {
 })
 
 async function waitSignal() {
-  await act(() => vi.advanceTimersByTimeAsync(1000))
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(1000)
+  })
 }
 
 describe('<Vigilance />', () => {
@@ -34,7 +36,7 @@ describe('<Vigilance />', () => {
     serveApi()
     render(<Vigilance />)
     expect(await screen.findByText("Aucun test pour l'instant.")).toBeTruthy()
-    expect(screen.getByText('Test en retard : faites-le maintenant.')).toBeTruthy()
+    expect(await screen.findByText('Test en retard : faites-le maintenant.')).toBeTruthy()
   })
 
   it('runs three trials, restarts on an early tap, and submits', async () => {
@@ -56,7 +58,9 @@ describe('<Vigilance />', () => {
     for (let i = 0; i < 3; i++) {
       await waitSignal()
       expect(target().textContent).toContain('Touchez !')
-      await act(() => vi.advanceTimersByTimeAsync(300))
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(300)
+      })
       fireEvent.click(target())
     }
     expect(await screen.findByText('100/100')).toBeTruthy()

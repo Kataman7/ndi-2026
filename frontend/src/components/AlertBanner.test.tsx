@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { alert, serveApi } from '../test/fixtures'
 import { AlertBanner } from './AlertBanner'
@@ -30,7 +30,7 @@ describe('<AlertBanner />', () => {
     render(<AlertBanner />)
     expect(await screen.findByText('Alerte 1')).toBeTruthy()
     expect(screen.getAllByRole('alert')[1].className).toContain('alert-warning')
-    expect(vibrate).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(vibrate).toHaveBeenCalledTimes(1))
 
     fireEvent.click(screen.getByRole('button', { name: 'Acquitter : Alerte 1' }))
     await waitFor(() => expect(screen.queryByText('Alerte 1')).toBeNull())
