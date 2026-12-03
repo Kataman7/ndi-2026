@@ -77,6 +77,27 @@ describe('<HumanControls />', () => {
     expect(await screen.findByText('1 clé jury révoquée.')).toBeTruthy()
   })
 
+  it('replays the jury demo, once at a time', async () => {
+    let calls = 0
+    const fetch = serveApi({
+      'POST /api/mcp/control/demo': () => (++calls === 1 ? { status: 202, body: { started: true } } : { status: 409 }),
+    })
+    render(<HumanControls linkActive juryKeys={0} endpoint="/mcp" onChange={() => {}} />)
+    typePin('dunes-and-cactus-cockpit-pin')
+    fireEvent.click(screen.getByRole('button', { name: 'Rejouer la démo' }))
+    expect(await screen.findByText(/Rediffusion lancée/)).toBeTruthy()
+    expect(requestTo(fetch, '/api/mcp/control/demo', 'POST')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Rejouer la démo' }))
+    expect(await screen.findByText('Une rediffusion est déjà en cours.')).toBeTruthy()
+  })
+
+  it('offers the sealed log as a file', async () => {
+    serveApi()
+    render(<HumanControls linkActive juryKeys={0} endpoint="/mcp" onChange={() => {}} />)
+    const link = await screen.findByRole('link', { name: 'Télécharger le journal scellé' })
+    expect(link.getAttribute('href')).toBe('/api/mcp/activity/export')
+  })
+
   it.each([
     [403, 'Refusé : code PIN du cockpit incorrect.'],
     [409, 'Déjà 10 clés jury actives : révoquez-les d’abord.'],

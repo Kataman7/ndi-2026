@@ -214,6 +214,8 @@ export const api = {
     }),
   createJuryKey: (pin: string) =>
     req<JuryKey>('/api/mcp/control/jury-keys', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
+  replayDemo: (pin: string) =>
+    req<{ started: boolean }>('/api/mcp/control/demo', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
   revokeJuryKeys: (pin: string) =>
     req<{ revoked: number }>('/api/mcp/control/jury-keys', { method: 'DELETE', headers: { 'X-Cockpit-Pin': pin } }),
   // Jury demo: a "hacked" robot publishes an alert that tries to give orders to the assistant.

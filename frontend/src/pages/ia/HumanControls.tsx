@@ -3,10 +3,10 @@ import { api, type JuryKey } from '../../api'
 import { getPin, setPin as rememberPin } from '../../pin'
 import { usePoll } from '../../usePoll'
 
-function explain(error: unknown): string {
+function explain(error: unknown, conflict = 'Déjà 10 clés jury actives : révoquez-les d’abord.'): string {
   const msg = (error as Error).message
   if (msg.startsWith('HTTP 403')) return 'Refusé : code PIN du cockpit incorrect.'
-  if (msg.startsWith('HTTP 409')) return 'Déjà 10 clés jury actives : révoquez-les d’abord.'
+  if (msg.startsWith('HTTP 409')) return conflict
   if (msg.startsWith('HTTP 503')) return 'Indisponible : configurez un code PIN distinct sur le serveur.'
   return `Échec : ${msg}`
 }
@@ -32,11 +32,11 @@ export function HumanControls({
   const [jury, setJury] = useState<JuryKey | null>(null)
   const [copied, setCopied] = useState(false)
 
-  const run = async (action: () => Promise<string>) => {
+  const run = async (action: () => Promise<string>, conflict?: string) => {
     try {
       setMessage(await action())
     } catch (e) {
-      setMessage(explain(e))
+      setMessage(explain(e, conflict))
     } finally {
       onChange()
     }
@@ -62,6 +62,12 @@ export function HumanControls({
       setJury(null)
       return revoked === 1 ? '1 clé jury révoquée.' : `${revoked} clés jury révoquées.`
     })
+
+  const replay = () =>
+    run(async () => {
+      await api.replayDemo(pin)
+      return 'Rediffusion lancée : suivez la piste. À la fin, validez la proposition de l’IA.'
+    }, 'Une rediffusion est déjà en cours.')
 
   const config = jury
     ? JSON.stringify({ mcpServers: { namib: { url: endpoint, headers: { Authorization: `Bearer ${jury.key}` } } } }, null, 2)
@@ -136,13 +142,26 @@ export function HumanControls({
         </div>
       )}
 
+      <div className="control-row">
+        <div>
+          <strong>Rediffusion de la démo</strong>
+          <p className="muted">Le serveur rejoue le scénario du jury en une minute, par le vrai code, marqué « rediffusion ».</p>
+        </div>
+        <button type="button" onClick={replay}>
+          Rejouer la démo
+        </button>
+      </div>
+
       {message && <p role="status">{message}</p>}
 
       {seal && (
         <p className={`seal ${seal.intact ? 'is-intact' : 'is-broken'}`}>
           {seal.intact
             ? `Journal scellé : ${seal.checked} événements vérifiés, aucun n’a été modifié (sceau ${seal.head}).`
-            : `Journal altéré : la chaîne est rompue${seal.broken_at && seal.broken_at > 0 ? ` à l’événement ${seal.broken_at}` : ''}.`}
+            : `Journal altéré : la chaîne est rompue${seal.broken_at && seal.broken_at > 0 ? ` à l’événement ${seal.broken_at}` : ''}.`}{' '}
+          <a href="/api/mcp/activity/export" download>
+            Télécharger le journal scellé
+          </a>
         </p>
       )}
     </section>

@@ -14,6 +14,7 @@ const CALLERS: Record<string, string> = {
   lecteur: 'clé lecteur',
   anonyme: 'sans clé, mode démo',
   humain: 'décision humaine',
+  rediffusion: 'rediffusion de la démo',
   inconnu: 'clé invalide',
 }
 

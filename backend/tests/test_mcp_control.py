@@ -199,7 +199,7 @@ def test_replay_runs_the_whole_story_through_the_real_code(app, client):
     events = feed(client)["events"]
     outcomes = [(e["name"], e["outcome"], e["caller"]) for e in reversed(events)]
     assert outcomes[0] == ("initialize", "connexion", "rediffusion")
-    assert ("raise_alert", "refuse", "lecteur") in outcomes
+    assert ("raise_alert", "refuse", "lecteur (rediffusion)") in outcomes
     assert ("list_alerts", "injection_neutralisee", "rediffusion") in outcomes
     assert outcomes[-1] == ("raise_alert", "confirmation_requise", "rediffusion")
     [waiting] = [a for a in client.get("/api/mcp/actions").json()["actions"] if a["status"] == "en_attente"]
