@@ -1,0 +1,26 @@
+#!/bin/sh
+# Poka-yoke: refuse commits that are not signed by the team member.
+# Installed by `make setup` (git config core.hooksPath .githooks).
+msg_file="$1"
+
+if grep -qiE '^(co-authored-by:.*(claude|anthropic|copilot|chatgpt|openai)|.*generated with \[?claude)' "$msg_file"; then
+  echo "✋ Commit refusé : trailer ou mention d'IA dans le message (Co-Authored-By / Generated with)." >&2
+  echo "   Retirez ces lignes : le commit est signé par vous seul. Voir REGLES_EQUIPE.md §1." >&2
+  exit 1
+fi
+
+name=$(git config user.name)
+email=$(git config user.email)
+if [ -z "$name" ] || [ -z "$email" ] || echo "$name $email" | grep -qiE 'claude|anthropic'; then
+  echo "✋ Commit refusé : identité Git manquante ou au nom d'un outil ($name <$email>)." >&2
+  echo "   git config user.name \"Prénom Nom\" && git config user.email \"<id>+<login>@users.noreply.github.com\"" >&2
+  exit 1
+fi
+
+branch=$(git symbolic-ref --short -q HEAD)
+case "$branch" in
+  claude/*)
+    echo "✋ Commit refusé : branche '$branch'. Nommez-la d'après le travail (feat/..., fix/...)." >&2
+    exit 1 ;;
+esac
+exit 0

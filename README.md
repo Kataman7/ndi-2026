@@ -76,4 +76,5 @@ Socle commun :
 | **Un café, deux sucres, trois erreurs dans les logs** | logs JSON (stdout + mémoire), `request_id` partout, composants métier (`alerts`, `checklist`, `vigilance`, `mcp`…), page `#/admin/logs`. |
 | **IA qu'à demander (MCP)** | outils `get_cockpit`, `get_forecast`, `list_alerts`, `raise_alert`, `check_sortie`, `list_tasks`, `hq_summary`, `search_logs`. Démo : `npx @modelcontextprotocol/inspector` → `http://localhost:8080/mcp`. |
 
-Pour contribuer, lire [CONTRIBUTING.md](CONTRIBUTING.md).
+Avant de commencer : [REGLES_EQUIPE.md](REGLES_EQUIPE.md) (règles de la nuit), puis
+[CONTRIBUTING.md](CONTRIBUTING.md) (comment coder et tester).

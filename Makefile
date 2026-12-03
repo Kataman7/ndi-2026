@@ -2,8 +2,9 @@
 
 PY := backend/.venv/bin/python
 
-# One-time: Python venv with dev tools + front dependencies
+# One-time: commit hook (REGLES_EQUIPE.md), Python venv with dev tools, front dependencies
 setup:
+	git config core.hooksPath .githooks
 	python3 -m venv backend/.venv
 	$(PY) -m pip install -q -r backend/requirements-dev.txt
 	cd frontend && npm ci

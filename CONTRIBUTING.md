@@ -1,5 +1,7 @@
 # Contribuer pendant la nuit
 
+À lire d'abord : [REGLES_EQUIPE.md](REGLES_EQUIPE.md), en particulier la signature des commits.
+
 ## Le flux
 
 1. Prendre une issue (ou en créer une), s'assigner.
