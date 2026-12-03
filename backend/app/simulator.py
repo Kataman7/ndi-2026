@@ -27,6 +27,7 @@ NAMIBIA = timezone(timedelta(hours=2))
 CAMP = (-24.7275, 15.3424)  # near Sesriem
 HELIPAD = (-24.7402, 15.3711)
 KM_PER_DEG_LAT = 110.574
+MAX_FORECAST_HOURS = 72
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,7 @@ class Simulator:
         )
 
     def forecast(self, when: datetime, hours: int = 24) -> list[ForecastHour]:
+        hours = max(1, min(int(hours), MAX_FORECAST_HOURS))  # never trust the caller with a loop bound
         out = []
         for h in range(1, hours + 1):
             at = when + timedelta(hours=h)

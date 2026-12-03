@@ -11,14 +11,15 @@ DAY_PACK = ["radio", "gps", "balise", "trousse"]
 def test_tasks_start_due_and_can_be_ticked(client, logger):
     tasks = client.get("/api/tasks").json()
     assert all(t["due"] for t in tasks)
-    done = client.post("/api/tasks/eau/done").json()
+    done = client.post("/api/tasks/done", json={"task_id": "eau"}).json()
     assert done["due"] is False and done["last_done_at"]
     assert {t["id"]: t["due"] for t in client.get("/api/tasks").json()}["eau"] is False
     assert logger.store.search(component="checklist")[0].attrs["task"] == "eau"
 
 
 def test_unknown_task(client):
-    assert client.post("/api/tasks/nope/done").status_code == 404
+    assert client.post("/api/tasks/done", json={"task_id": "nope"}).status_code == 404
+    assert client.post("/api/tasks/done", json={"task_id": ""}).status_code == 422
 
 
 def test_due_rules(clock):

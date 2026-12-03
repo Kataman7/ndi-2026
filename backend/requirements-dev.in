@@ -1,0 +1,6 @@
+# Dev/test tooling on top of the runtime. Edit here, then `make lock`.
+-r requirements.in
+pytest==9.2.0
+pytest-cov==7.1.0
+httpx2==2.17.1
+ruff==0.17.6

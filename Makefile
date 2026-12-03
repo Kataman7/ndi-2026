@@ -1,4 +1,4 @@
-.PHONY: setup dev api web build test cover lint fmt docker size run clean
+.PHONY: lock setup dev api web build test cover lint fmt docker size run clean
 
 PY := backend/.venv/bin/python
 
@@ -6,8 +6,14 @@ PY := backend/.venv/bin/python
 setup:
 	git config core.hooksPath .githooks
 	python3 -m venv backend/.venv
-	$(PY) -m pip install -q -r backend/requirements-dev.txt
-	cd frontend && npm ci
+	$(PY) -m pip install -q --require-hashes -r backend/requirements-dev.txt
+	cd frontend && npm ci --ignore-scripts
+
+# Regenerate the hashed lock files after editing backend/requirements*.in
+lock:
+	$(PY) -m pip install -q uv
+	cd backend && for f in requirements requirements-dev; do .venv/bin/uv pip compile -q --universal --python-version 3.12 \
+	  --generate-hashes --no-header --custom-compile-command "make lock" $$f.in -o $$f.txt; done
 
 # API (:8080, auto-reload) + Vite dev server (:5173, proxies /api and /mcp) together
 dev:
@@ -21,7 +27,7 @@ web:
 
 # Production build: front built into backend/web/dist, served by FastAPI
 build:
-	cd frontend && npm ci && npm run build
+	cd frontend && npm ci --ignore-scripts && npm run build
 
 run: build
 	cd backend && .venv/bin/python -m app

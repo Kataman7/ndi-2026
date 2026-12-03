@@ -91,3 +91,8 @@ def test_forecast(sim):
 def test_distance():
     assert distance_km(CAMP, CAMP) == 0
     assert 3 < distance_km(CAMP, HELIPAD) < 3.5
+
+
+def test_forecast_clamps_the_number_of_hours(sim):
+    assert len(sim.forecast(AFTERNOON, hours=10_000)) == 72
+    assert len(sim.forecast(AFTERNOON, hours=-5)) == 1

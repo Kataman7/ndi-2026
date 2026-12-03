@@ -10,7 +10,7 @@ afterEach(() => {
 
 describe('<Checklist />', () => {
   it('lists the protocols and ticks one', async () => {
-    serveApi({ 'POST /api/tasks/eau/done': () => ({ body: { ...tasks[0], due: false } }) })
+    serveApi({ 'POST /api/tasks/done': () => ({ body: { ...tasks[0], due: false } }) })
     render(<Checklist />)
     expect(await screen.findByText("Vérifier les réserves d'eau")).toBeTruthy()
     expect(screen.getByText('(1 à faire)')).toBeTruthy()
@@ -20,7 +20,7 @@ describe('<Checklist />', () => {
   })
 
   it('reports errors from the server', async () => {
-    serveApi({ 'POST /api/tasks/eau/done': () => ({ status: 500 }) })
+    serveApi({ 'POST /api/tasks/done': () => ({ status: 500 }) })
     render(<Checklist />)
     fireEvent.click(await screen.findByRole('button', { name: "Fait : Vérifier les réserves d'eau" }))
     expect((await screen.findByRole('alert')).textContent).toBe('HTTP 500')
