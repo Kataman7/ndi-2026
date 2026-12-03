@@ -322,6 +322,7 @@ TOOLS = [
         "Get receipts and duplicate counts for one incident.",
         obj({"incident_id": text("Incident identifier", max_length=40)}, ["incident_id"]),
         _incident_evidence,
+        untrusted=True,
     ),
     Tool(
         "create_review_draft",
