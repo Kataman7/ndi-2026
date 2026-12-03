@@ -92,6 +92,7 @@ export const mcpActivity: McpActivity = {
   refusals: 1,
   injections_neutralised: 1,
   by_tool: { raise_alert: 1, list_alerts: 1, get_cockpit: 1 },
+  by_outcome: { refuse: 1, injection_neutralisee: 1, ok: 1 },
 }
 
 export const mcpInfo: McpInfo = {

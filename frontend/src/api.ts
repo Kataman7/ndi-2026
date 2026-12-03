@@ -125,6 +125,7 @@ export type McpActivity = {
   refusals: number
   injections_neutralised: number
   by_tool: Record<string, number>
+  by_outcome: Partial<Record<McpOutcome, number>>
 }
 export type McpActionStatus = 'en_attente' | 'validee' | 'refusee' | 'retiree' | 'expiree'
 export type McpAction = {
