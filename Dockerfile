@@ -19,7 +19,7 @@ COPY backend/go.mod ./
 RUN go mod download
 COPY backend/ ./
 COPY --from=web /src/backend/web/dist ./web/dist
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -buildid=" -o /app . \
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -gcflags=all=-l -ldflags="-s -w -buildid=" -o /app . \
  && upx --best --lzma /app
 
 # ---- 3. runtime ----

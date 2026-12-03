@@ -13,7 +13,7 @@ web:
 # Production build: one static binary with the frontend embedded
 build:
 	cd frontend && npm ci && npm run build
-	cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../bin/app .
+	cd backend && CGO_ENABLED=0 go build -trimpath -gcflags=all=-l -ldflags="-s -w -buildid=" -o ../bin/app .
 	@ls -lh bin/app
 
 run: build
