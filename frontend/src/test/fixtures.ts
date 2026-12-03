@@ -1,4 +1,15 @@
-import type { Alert, Equipment, ForecastHour, HQSummary, Snapshot, SortieCheck, Task, VigilanceState } from '../api'
+import type {
+  Alert,
+  Equipment,
+  ForecastHour,
+  HQSummary,
+  McpActivity,
+  McpInfo,
+  Snapshot,
+  SortieCheck,
+  Task,
+  VigilanceState,
+} from '../api'
 import { mockFetch } from './fetch'
 
 export const snapshot: Snapshot = {
@@ -70,6 +81,30 @@ export const hq: HQSummary = {
   tasks_due: 4,
 }
 
+export const mcpActivity: McpActivity = {
+  events: [
+    { id: 3, at: '2026-12-03T12:00:05Z', name: 'raise_alert', caller: 'lecteur', outcome: 'refuse', duration_ms: 0, detail: 'clé opérateur requise' },
+    { id: 2, at: '2026-12-03T12:00:03Z', name: 'list_alerts', caller: 'operateur', outcome: 'injection_neutralisee', duration_ms: 2, detail: '1 passage(s) suspect(s) signalé(s)' },
+    { id: 1, at: '2026-12-03T12:00:01Z', name: 'get_cockpit', caller: 'operateur', outcome: 'ok', duration_ms: 3, detail: null },
+  ],
+  total_calls: 3,
+  refusals: 1,
+  injections_neutralised: 1,
+  by_tool: { raise_alert: 1, list_alerts: 1, get_cockpit: 1 },
+}
+
+export const mcpInfo: McpInfo = {
+  endpoint: '/mcp',
+  mode: 'dev',
+  protocol_versions: ['2025-06-18'],
+  tools: [
+    { name: 'get_cockpit', description: 'Current environment', access: 'lecture' },
+    { name: 'raise_alert', description: 'PROPOSE an alert', access: 'operateur' },
+  ],
+  prompts: ['briefing_du_matin'],
+  resources: ['namib://manuel-assistant'],
+}
+
 type Reply = { status?: number; body?: unknown }
 
 // A fake backend: answers every route with the fixtures above unless overridden.
@@ -98,6 +133,10 @@ export function serveApi(overrides: Record<string, (init?: RequestInit) => Reply
         return { body: [] }
       case 'GET /api/admin/logs/stats':
         return { body: { total: 0, levels: {}, error_components: {} } }
+      case 'GET /api/mcp/activity':
+        return { body: mcpActivity }
+      case 'GET /api/mcp/info':
+        return { body: mcpInfo }
       default:
         return { status: 404, body: { detail: 'not found' } }
     }

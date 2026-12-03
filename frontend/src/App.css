@@ -74,3 +74,19 @@ fieldset { border: 1px solid var(--border); border-radius: 8px; display: grid; g
 .logs pre { margin: 0; white-space: pre-wrap; font-size: .8rem; }
 .lvl-ERROR { color: var(--err); font-weight: 600; }
 .lvl-WARN { color: var(--warn); }
+
+/* Assistant IA: live feed of what an assistant does through MCP */
+.counters { grid-template-columns: repeat(3, 1fr); }
+.counters .big { font-size: 1.6rem; }
+.counters h2 { font-size: .7rem; }
+.feed { gap: .5rem; }
+.event { display: flex; gap: .75rem; align-items: flex-start; padding: .6rem .9rem; }
+.event-icon { font-size: 1.4rem; line-height: 1.2; min-width: 1.6rem; text-align: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .event { animation: arrive .35s ease-out; }
+  @keyframes arrive { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+}
+.connect code, .tools code { word-break: break-all; }
+.badge { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid var(--border); }
+.badge-lecture { background: var(--ok-bg); border-color: var(--ok); }
+.badge-operateur { background: var(--warn-bg); border-color: var(--warn); }

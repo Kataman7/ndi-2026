@@ -97,6 +97,44 @@ export type LogEntry = {
   attrs?: Record<string, unknown>
 }
 
+export type McpOutcome =
+  | 'ok'
+  | 'connexion'
+  | 'confirmation_requise'
+  | 'confirme'
+  | 'annule'
+  | 'injection_neutralisee'
+  | 'erreur'
+  | 'arguments_invalides'
+  | 'refuse'
+  | 'non_authentifie'
+  | 'origine_bloquee'
+  | 'trop_de_requetes'
+export type McpEvent = {
+  id: number
+  at: string
+  name: string
+  caller: string
+  outcome: McpOutcome
+  duration_ms: number
+  detail: string | null
+}
+export type McpActivity = {
+  events: McpEvent[]
+  total_calls: number
+  refusals: number
+  injections_neutralised: number
+  by_tool: Record<string, number>
+}
+export type McpInfo = {
+  endpoint: string
+  mode: 'dev' | 'securise'
+  protocol_versions: string[]
+  tools: { name: string; description: string; access: 'lecture' | 'operateur' }[]
+  prompts: string[]
+  resources: string[]
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
@@ -137,4 +175,7 @@ export const api = {
       '/api/admin/logs/stats',
     ),
   fail: (kind: 'error' | 'panic' | 'db') => post<void>(`/api/debug/fail?kind=${kind}`),
+
+  mcpActivity: () => req<McpActivity>('/api/mcp/activity?limit=25'),
+  mcpInfo: () => req<McpInfo>('/api/mcp/info'),
 }
