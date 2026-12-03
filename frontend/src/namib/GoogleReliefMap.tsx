@@ -22,6 +22,12 @@ type Scene = {
   roverTarget: google.maps.maps3d.Marker3DElement
 }
 
+const actorPins = {
+  explorer: { text: 'E', color: '#1a5944' },
+  CH2019: { text: 'C', color: '#2057ad' },
+  QrX16: { text: 'Q', color: '#604591' },
+}
+
 function routeCamera(route: MissionMapProps['route']) {
   const points = typeof route === 'string' ? routes[route].points : route.points
   const [startLat, startLng] = points[0]
@@ -60,8 +66,10 @@ export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function Goo
     window.addEventListener(authFailureEvent, unavailable, { signal })
 
     loadMaps(latest.current.apiKey).then(async () => {
-      const { Map3DElement, Marker3DInteractiveElement, Marker3DElement, Polyline3DElement } =
-        await google.maps.importLibrary('maps3d') as google.maps.Maps3DLibrary
+      const [{ Map3DElement, Marker3DInteractiveElement, Marker3DElement, Polyline3DElement }, { PinElement }] = await Promise.all([
+        google.maps.importLibrary('maps3d') as Promise<google.maps.Maps3DLibrary>,
+        google.maps.importLibrary('marker') as Promise<google.maps.MarkerLibrary>,
+      ])
       if (signal.aborted) return
 
       const map = new Map3DElement({
@@ -79,16 +87,20 @@ export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function Goo
       const line = (strokeColor: string) => new Polyline3DElement({
         altitudeMode: 'CLAMP_TO_GROUND', strokeColor, strokeWidth: 5, outerColor: '#172e27', outerWidth: 0.45,
       })
-      const marker = (label: string, onClick: () => void) => {
+      const styledPin = ({ text, color }: { text: string; color: string }) => new PinElement({
+        background: color, borderColor: '#fff9ed', glyphColor: '#fff9ed', glyphText: text, scale: 0.9,
+      })
+      const marker = (label: string, style: Parameters<typeof styledPin>[0], onClick: () => void) => {
         const pin = new Marker3DInteractiveElement({ label, title: label, drawsWhenOccluded: true })
+        pin.append(styledPin(style))
         pin.addEventListener('gmp-click', onClick, { signal })
         return pin
       }
-      const pins = new Map(actors.map((id) => [id, marker(actorNames[id], () => latest.current.onActor(id))]))
+      const pins = new Map(actors.map((id) => [id, marker(actorNames[id], actorPins[id], () => latest.current.onActor(id))]))
       const traveled = line('#5baa83')
       const remaining = line('#4687ff')
       const alternate = line('#ffce85')
-      const sighting = marker('Observation CH2019', () => latest.current.onObservation())
+      const sighting = marker('Observation CH2019', { text: '!', color: '#995100' }, () => latest.current.onObservation())
       const destination = new Marker3DElement({ label: 'Destination' })
       const roverTarget = new Marker3DElement({ label: 'Objectif robot' })
       scene.current = { map, traveled, remaining, alternate, pins, sighting, destination, roverTarget }

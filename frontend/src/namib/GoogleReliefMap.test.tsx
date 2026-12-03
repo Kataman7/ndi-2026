@@ -7,10 +7,12 @@ import type { MissionMapProps } from './MissionMap'
 class ReliefScene extends HTMLElement {}
 class ReliefPin extends HTMLElement { position?: google.maps.LatLngLiteral }
 class ReliefObservation extends ReliefPin {}
+class ReliefGlyph extends HTMLElement {}
 class ReliefLine extends HTMLElement { path?: google.maps.LatLngLiteral[] }
 customElements.define('test-relief-scene', ReliefScene)
 customElements.define('test-relief-pin', ReliefPin)
 customElements.define('test-relief-observation', ReliefObservation)
+customElements.define('test-relief-glyph', ReliefGlyph)
 customElements.define('test-relief-line', ReliefLine)
 
 afterEach(() => {
@@ -20,6 +22,7 @@ afterEach(() => {
 
 it('reveals a ready 3D scene, updates the shared positions and handles runtime errors', async () => {
   vi.stubGlobal('google', { maps: { importLibrary: async () => ({
+    PinElement: ReliefGlyph,
     Map3DElement: ReliefScene,
     Marker3DElement: ReliefPin,
     Marker3DInteractiveElement: ReliefObservation,
