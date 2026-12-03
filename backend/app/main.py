@@ -61,18 +61,26 @@ def create_app(
             return terminal_page(request, path)
         if path.startswith("api/"):
             return Response('{"error":"not found"}', status_code=404, media_type="application/json")
-        root = web_dir.resolve()
-        candidate = (root / path).resolve()
-        if path and candidate.is_file() and candidate.is_relative_to(root):
+        files = built_files(web_dir)
+        # The URL is only used as a lookup key: the file path always comes from the
+        # listing of the build folder, never from user input (no path traversal).
+        found = files.get(path)
+        if found is not None:
             immutable = path.startswith("assets/")  # Vite hashes asset names
             headers = {"Cache-Control": "public, max-age=31536000, immutable"} if immutable else {}
-            return FileResponse(candidate, headers=headers)
-        index = root / "index.html"
-        if not index.is_file():
+            return FileResponse(found, headers=headers)
+        if "index.html" not in files:
             return HTMLResponse(NOT_BUILT)
-        return FileResponse(index)
+        return FileResponse(files["index.html"])
 
     return app
+
+
+def built_files(web_dir: Path) -> dict[str, Path]:
+    """Every file of the front build, keyed by its URL path (e.g. "assets/index-abc.js")."""
+    if not web_dir.is_dir():
+        return {}
+    return {f.relative_to(web_dir).as_posix(): f for f in web_dir.rglob("*") if f.is_file()}
 
 
 def terminal_page(request: Request, path: str) -> Response:

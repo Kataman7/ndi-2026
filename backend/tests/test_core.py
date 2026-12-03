@@ -3,10 +3,11 @@ from __future__ import annotations
 import io
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app.logs import Logger, LogStore
-from app.main import create_app
+from app.main import built_files, create_app
 
 
 def test_health(client):
@@ -50,9 +51,18 @@ def test_spa_index_assets_and_fallback(client):
     assert "immutable" in asset.headers["cache-control"]
 
 
-def test_spa_does_not_escape_web_dir(client):
-    res = client.get("/..%2F..%2Fetc%2Fpasswd")
-    assert "SPA" in res.text
+@pytest.mark.parametrize(
+    "path", ["/..%2F..%2Fetc%2Fpasswd", "/assets/..%2F..%2F..%2Fetc%2Fhostname", "/%2Fetc%2Fpasswd"]
+)
+def test_spa_does_not_escape_web_dir(client, path):
+    res = client.get(path)
+    assert res.status_code == 200
+    assert "SPA" in res.text  # unknown path -> index.html, never a file outside the build
+
+
+def test_built_files_lists_the_build(web_dir):
+    assert set(built_files(web_dir)) == {"index.html", "assets/app.js"}
+    assert built_files(web_dir / "missing") == {}
 
 
 def test_placeholder_when_front_not_built(tmp_path, logger):
