@@ -65,7 +65,7 @@ export const observation = {
   ],
 } as const
 
-function makeTrack(points: Coordinate[]) {
+export function makeTrack(points: Coordinate[]) {
   const distances = [0]
   for (let i = 1; i < points.length; i++) {
     const [lat, lng] = points[i - 1]
@@ -101,7 +101,10 @@ function trackPosition(track: ReturnType<typeof makeTrack>, distance: number) {
   return { position: interpolate(points[next - 1], points[next], fraction), next }
 }
 
-function explorerOnRoute(route: RouteId, elapsed: number) {
+export type MissionTrack = RouteId | ReturnType<typeof makeTrack>
+
+function explorerOnRoute(route: MissionTrack, elapsed: number) {
+  if (typeof route !== 'string') return trackPosition(route, elapsed / timing.arrival * route.length)
   const track = tracks[route]
   if (route === 'dune-trail') return trackPosition(track, elapsed / timing.arrival * track.length)
 
@@ -115,8 +118,8 @@ function explorerOnRoute(route: RouteId, elapsed: number) {
   return trackPosition(track, distance)
 }
 
-export function routeProgress(route: RouteId, elapsed: number) {
-  const points = routes[route].points
+export function routeProgress(route: MissionTrack, elapsed: number) {
+  const points = typeof route === 'string' ? routes[route].points : route.points
   const { position, next } = explorerOnRoute(route, elapsed)
   return {
     traveled: elapsed === 0 ? [] : [...points.slice(0, next), position],
@@ -124,7 +127,7 @@ export function routeProgress(route: RouteId, elapsed: number) {
   }
 }
 
-export function actorPositions(route: RouteId, elapsed: number, reported: boolean): Record<ActorId, Coordinate> {
+export function actorPositions(route: MissionTrack, elapsed: number, reported: boolean): Record<ActorId, Coordinate> {
   const scout = route === 'access-road'
     ? trackPosition(scoutTrack, scoutTrack.length * (0.15 + 0.85 * elapsed / timing.observation)).position
     : explorerOnRoute(route, elapsed + 2800).position
