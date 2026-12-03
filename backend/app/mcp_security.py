@@ -12,18 +12,23 @@ server stays usable but read-only: nobody can write without the operator key.
 As soon as one key is set, every request must carry a valid key.
 
 Also here: Origin allow-list (protection against DNS rebinding from a web
-page) and a small per-caller rate limit.
+page), a small per-caller rate limit, temporary read-only « jury » keys that
+a person creates from the cockpit (30 min, revocable, only their hash is
+kept) and the switch that cuts every assistant off at once.
 """
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import os
+import secrets
 import threading
 import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
 from fastapi import Request
@@ -31,6 +36,9 @@ from fastapi import Request
 READER = "lecteur"
 OPERATOR = "operateur"
 ANONYMOUS = "anonyme"
+JURY = "jury"
+JURY_TTL = timedelta(minutes=30)
+MAX_JURY_KEYS = 10
 
 READER_ENV = "NAMIB_MCP_READER_TOKEN"
 OPERATOR_ENV = "NAMIB_MCP_OPERATOR_TOKEN"
@@ -83,6 +91,9 @@ class McpSecurity:
         self._operator = operator_token or None
         self.allowed_origins = tuple(o.rstrip("/").lower() for o in allowed_origins if o.strip())
         self.limiter = limiter or RateLimiter()
+        self.paused = False  # « Couper la liaison IA »: every assistant request is refused
+        self._jury: dict[str, datetime] = {}  # sha256(key) -> expiry; the key itself is never stored
+        self._jury_lock = threading.Lock()
 
     @classmethod
     def from_env(cls) -> McpSecurity:
@@ -94,14 +105,16 @@ class McpSecurity:
         """``securise`` once a key is configured, ``dev`` (read-only, no key) otherwise."""
         return "securise" if (self._reader or self._operator) else "dev"
 
-    def authenticate(self, authorization: str | None) -> Caller | None:
+    def authenticate(self, authorization: str | None, now: datetime | None = None) -> Caller | None:
         """Returns the caller, or ``None`` when the request must be rejected (HTTP 401)."""
+        scheme, _, token = (authorization or "").partition(" ")
+        token = token.strip() if scheme.lower() == "bearer" else ""
+        if token and now is not None and self._jury_valid(token, now):
+            return Caller(JURY)
         if self.mode == "dev":
             return Caller(ANONYMOUS)
-        scheme, _, token = (authorization or "").partition(" ")
-        if scheme.lower() != "bearer" or not token.strip():
+        if not token:
             return None
-        token = token.strip()
         # compare_digest: same time whether the first or the last character differs.
         if self._operator and hmac.compare_digest(token.encode(), self._operator.encode()):
             return Caller(OPERATOR)
@@ -120,6 +133,43 @@ class McpSecurity:
         if host and parts.netloc == host.lower():
             return True
         return origin in self.allowed_origins
+
+    # ---------- temporary read-only keys for jury members ----------
+
+    @staticmethod
+    def _digest(token: str) -> str:
+        return hashlib.sha256(token.encode()).hexdigest()
+
+    def _drop_expired(self, now: datetime) -> None:
+        for digest in [d for d, exp in self._jury.items() if exp <= now]:
+            del self._jury[digest]
+
+    def _jury_valid(self, token: str, now: datetime) -> bool:
+        with self._jury_lock:
+            expiry = self._jury.get(self._digest(token))
+            return expiry is not None and expiry > now
+
+    def issue_jury_key(self, now: datetime) -> tuple[str, datetime]:
+        """A new read-only key, shown once to the person who asked for it."""
+        with self._jury_lock:
+            self._drop_expired(now)
+            if len(self._jury) >= MAX_JURY_KEYS:
+                raise ValueError(f"at most {MAX_JURY_KEYS} jury keys at a time: revoke them first")
+            token = f"jury_{secrets.token_urlsafe(24)}"
+            expiry = now + JURY_TTL
+            self._jury[self._digest(token)] = expiry
+            return token, expiry
+
+    def revoke_jury_keys(self) -> int:
+        with self._jury_lock:
+            count = len(self._jury)
+            self._jury.clear()
+            return count
+
+    def jury_keys_active(self, now: datetime) -> int:
+        with self._jury_lock:
+            self._drop_expired(now)
+            return len(self._jury)
 
 
 def get_security(request: Request) -> McpSecurity:

@@ -113,6 +113,26 @@ def _hq(request: Request, _args: dict) -> Any:
     return hq_summary(request, request.app.state.clock)
 
 
+def _vigilance(request: Request, _args: dict) -> Any:
+    state = request.app.state
+    vig = state.vigilance.state(state.clock())
+    latest = vig.latest
+    return {
+        "status": latest.status if latest else "unknown",
+        "score": latest.score if latest else None,
+        "median_ms": latest.median_ms if latest else None,
+        "baseline_ms": vig.baseline_ms,
+        "test_overdue": vig.overdue,
+        "last_test_at": latest.at if latest else None,
+        "recent_scores": [r.score for r in vig.history[:5]],
+        "advice": (
+            "Ask the explorer to take the 30-second reaction test on the Vigilance page."
+            if vig.overdue
+            else "Compare the score with 100 (as sharp as at the start of the mission)."
+        ),
+    }
+
+
 def _safe_window(request: Request, args: dict) -> Any:
     state = request.app.state
     duration = int(args["duration_h"])
@@ -239,6 +259,13 @@ TOOLS = [
     ),
     Tool("list_tasks", "Mission protocols and whether they are due today.", obj(), _tasks),
     Tool("hq_summary", "HQ « Star Command » summary: nominal, attention or danger.", obj(), _hq),
+    Tool(
+        "get_vigilance",
+        "Alertness of the explorer from his reaction tests: status, score (100 = as sharp as on day one), "
+        "whether a test is overdue. Use it before suggesting an outing or a demanding task.",
+        obj(),
+        _vigilance,
+    ),
     Tool(
         "raise_alert",
         "PROPOSE an alert for the explorer and the HQ (operator key). Nothing is raised yet: a person must "
@@ -398,6 +425,7 @@ def dispatch(request: Request, method: str, params: dict[str, Any], caller: Call
 router = APIRouter(tags=["mcp"])
 router.include_router(mcp_activity.router)
 router.include_router(mcp_review.router)
+router.include_router(mcp_review.control)
 
 
 def _rpc_error(code: int, message: str, status: int, id_: Any = None, headers: dict[str, str] | None = None):
@@ -409,13 +437,16 @@ def _gate(request: Request) -> Caller | JSONResponse:
     """HTTP-level checks before reading the JSON-RPC body: the caller, or the refusal to send back."""
     begin = time.perf_counter()
     security = get_security(request)
-    caller = security.authenticate(request.headers.get("authorization"))
+    caller = security.authenticate(request.headers.get("authorization"), request.app.state.clock())
     anonymous = Caller("inconnu")
     if int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
         return _rpc_error(-32600, "request too large", 413)
     if not security.origin_allowed(request.headers.get("origin"), request.headers.get("host")):
         _record(request, "http", anonymous, "origine_bloquee", begin)
         return _rpc_error(-32600, "origin not allowed", 403)
+    if security.paused:
+        _record(request, "http", caller or anonymous, "liaison_coupee", begin)
+        return _rpc_error(-32002, "the AI link was cut by a person on the cockpit", 503, headers={"Retry-After": "60"})
     if caller is None:
         _record(request, "http", anonymous, "non_authentifie", begin)
         challenge = {"WWW-Authenticate": 'Bearer realm="namib-mcp"'}
@@ -466,9 +497,12 @@ def mcp_close() -> Response:
 @router.get("/api/mcp/info")
 def mcp_info(request: Request) -> dict[str, Any]:
     """Public description of the server for the « IA » page: no key, no secret."""
+    security = get_security(request)
     return {
         "endpoint": "/mcp",
-        "mode": get_security(request).mode,
+        "mode": security.mode,
+        "link_active": not security.paused,
+        "jury_keys_active": security.jury_keys_active(request.app.state.clock()),
         "protocol_versions": list(SUPPORTED_VERSIONS),
         "tools": [
             {"name": t.name, "description": t.description, "access": "operateur" if t.write else "lecture"}
