@@ -23,7 +23,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: Install (locked, hashed, wheels only)
-        run: pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+        run: pip install --require-hashes --only-binary ":all:" -r requirements-dev.txt
       - name: ruff
         run: ruff check . && ruff format --check .
       - name: Tests + coverage (Cobertura, same as the Toyota pipeline)
