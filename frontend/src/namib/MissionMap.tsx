@@ -1,0 +1,314 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { circle, divIcon, imageOverlay, latLngBounds, map, marker, polyline, tileLayer, type Map, type Marker, type Polyline } from 'leaflet'
+import { camp, canyon, dune, imageryBounds, interpolate, observation, routeProgress, routes, timing, type ActorId, type Coordinate, type RouteId } from './mission'
+import 'leaflet/dist/leaflet.css'
+import { Icon } from './Icon'
+
+const actors: ActorId[] = ['explorer', 'CH2019', 'QrX16']
+const earthUrl = 'https://earth.google.com/web/@-24.50145,15.7995,900a,7500d,35y,0h,0t,0r'
+
+function actorIcon(id: ActorId) {
+  const root = document.createElement('span')
+  root.className = `namib-actor namib-actor--${id}`
+  const art = document.createElement('span')
+  art.className = 'namib-actor-art'
+  const heading = document.createElement('span')
+  heading.className = 'namib-actor-heading'
+  heading.setAttribute('aria-hidden', 'true')
+  const label = document.createElement('span')
+  label.className = 'namib-actor-label'
+  label.textContent = id === 'explorer' ? 'Explorer' : id
+  root.append(heading, art, label)
+  return divIcon({ className: 'namib-leaflet-marker', html: root, iconSize: [72, 72], iconAnchor: [36, 67] })
+}
+
+function placeIcon(label: string, kind: 'place' | 'warning' | 'camp' | 'destination') {
+  const root = document.createElement('span')
+  root.className = `namib-map-pin namib-map-pin--${kind}`
+  const point = document.createElement('span')
+  point.setAttribute('aria-hidden', 'true')
+  point.textContent = kind === 'warning' ? '!' : ''
+  const text = document.createElement('span')
+  text.textContent = label
+  root.append(point, text)
+  return divIcon({ className: 'namib-leaflet-marker', html: root, iconSize: [20, 20], iconAnchor: [10, 10] })
+}
+
+type Props = {
+  route: RouteId
+  elapsed: number
+  playing: boolean
+  canFollow: boolean
+  selectedActor: ActorId | null
+  alternateVisible: boolean
+  reported: boolean
+  positions: Record<ActorId, Coordinate>
+  onActor: (id: ActorId) => void
+  onObservation: () => void
+}
+
+type RouteLayers = Record<'remaining' | 'remainingCasing' | 'traveled' | 'alternate' | 'alternateCasing', Polyline>
+
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+}
+
+export function MissionMap(props: Props) {
+  const container = useRef<HTMLDivElement>(null)
+  const leaflet = useRef<Map | null>(null)
+  const markers = useRef<Partial<Record<ActorId, Marker>>>({})
+  const lines = useRef<RouteLayers | null>(null)
+  const cameraMoved = useRef(false)
+  const current = useRef(props)
+  const [following, setFollowing] = useState(false)
+  const [basemap, setBasemap] = useState<'satellite' | 'streets'>('satellite')
+  const [expanded, setExpanded] = useState(false)
+
+  const pauseFollow = useCallback(() => {
+    cameraMoved.current = true
+    setFollowing(false)
+  }, [])
+
+  useEffect(() => {
+    current.current = props
+  }, [props])
+
+  useEffect(() => {
+    const element = container.current
+    if (!element) return
+    const instance = map(element, {
+      zoomControl: false,
+      attributionControl: false,
+      zoomSnap: 0.25,
+      zoomDelta: 0.75,
+      minZoom: 2,
+      maxZoom: 19,
+      scrollWheelZoom: true,
+      touchZoom: true,
+      preferCanvas: false,
+    })
+    leaflet.current = instance
+    lines.current = {
+      alternateCasing: polyline([], { color: '#fff8e5', weight: 8, opacity: 0.8, interactive: false }).addTo(instance),
+      alternate: polyline([], { color: '#865019', weight: 4.5, dashArray: '8 8', interactive: false }).addTo(instance),
+      traveled: polyline([], { color: '#28533c', weight: 5, opacity: 0.9, interactive: false }).addTo(instance),
+      remainingCasing: polyline([], { color: '#fffdf3', weight: 9, opacity: 0.96, interactive: false }).addTo(instance),
+      remaining: polyline([], { color: '#145ee8', weight: 5.5, interactive: false }).addTo(instance),
+    }
+    marker(camp, { icon: placeIcon('Sesriem Campsite', 'camp'), interactive: false, keyboard: false, zIndexOffset: -200 }).addTo(instance)
+    marker(canyon, { icon: placeIcon('Sesriem Canyon', 'destination'), interactive: false, keyboard: false }).addTo(instance)
+    marker(dune, { icon: placeIcon('Elim Dune', 'place'), interactive: false, keyboard: false }).addTo(instance)
+
+    for (const id of actors) {
+      const label = id === 'explorer' ? 'Explorer' : id
+      markers.current[id] = marker(current.current.positions[id], { icon: actorIcon(id), title: label, alt: label, zIndexOffset: 400 })
+        .addTo(instance)
+        .on('click', () => current.current.onActor(id))
+    }
+
+    const resize = new ResizeObserver(() => {
+      instance.invalidateSize({ pan: false })
+    })
+    resize.observe(element)
+    instance.on('dragstart dblclick', pauseFollow)
+    const handleTouch = (event: TouchEvent) => {
+      if (event.touches.length > 1) pauseFollow()
+    }
+    const handleKey = (event: KeyboardEvent) => {
+      if (['+', '-', '=', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) pauseFollow()
+    }
+    element.addEventListener('wheel', pauseFollow, { passive: true })
+    element.addEventListener('touchstart', handleTouch, { passive: true })
+    element.addEventListener('keydown', handleKey)
+    instance.setView([-24.498, 15.773], 12)
+    return () => {
+      resize.disconnect()
+      element.removeEventListener('wheel', pauseFollow)
+      element.removeEventListener('touchstart', handleTouch)
+      element.removeEventListener('keydown', handleKey)
+      instance.remove()
+      leaflet.current = null
+      markers.current = {}
+      lines.current = null
+    }
+  }, [pauseFollow])
+
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance) return
+    const satellite = basemap === 'satellite'
+    const fallback = satellite && imageOverlay('/namib/sesriem-satellite.jpg', imageryBounds, {
+      alt: '', className: 'namib-satellite', pane: 'tilePane', zIndex: 0,
+    }).addTo(instance)
+    const tiles = tileLayer(satellite
+      ? 'https://a.tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg'
+      : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxNativeZoom: satellite ? 14 : 19,
+      maxZoom: 19,
+      zIndex: 1,
+      opacity: satellite ? 0 : 1,
+      keepBuffer: 1,
+      className: satellite ? 'namib-satellite' : '',
+    })
+    // Reveal the first set of satellite tiles together to avoid flashing
+    // mismatched imagery from the locally bundled map between tiles.
+    if (satellite) tiles.once('load', () => tiles.setOpacity(1))
+    tiles.addTo(instance)
+    return () => { tiles.remove(); if (fallback) fallback.remove() }
+  }, [basemap])
+
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance) return
+    const prefersInstant = !props.playing || prefersReducedMotion()
+    const origins: Partial<Record<ActorId, Coordinate>> = {}
+    const priority = props.selectedActor ?? 'explorer'
+    const focusPoint = instance.latLngToContainerPoint(props.positions[priority])
+    const hazardPoint = props.reported ? instance.latLngToContainerPoint(observation.position) : null
+    for (const id of actors) {
+      const item = markers.current[id]
+      const from = item?.getLatLng()
+      if (!item || !from) continue
+      const target = props.positions[id]
+      origins[id] = [from.lat, from.lng]
+      const element = item.getElement()
+      if (!element) continue
+      const point = instance.latLngToContainerPoint(target)
+      const crowded = point.distanceTo(focusPoint) < 72 || (hazardPoint && point.distanceTo(hazardPoint) < 58)
+      const lowerPriority = id !== priority && id !== 'explorer'
+      element.classList.toggle('namib-label-hidden', Boolean(lowerPriority && crowded))
+      element.classList.toggle('namib-actor-selected', props.selectedActor === id)
+      item.setZIndexOffset(id === priority ? 490 : 390)
+      if (!prefersInstant && (target[0] !== from.lat || target[1] !== from.lng)) {
+        const radians = Math.atan2((target[1] - from.lng) * Math.cos(target[0] * Math.PI / 180), target[0] - from.lat)
+        element.style.setProperty('--actor-heading', `${radians * 180 / Math.PI}deg`)
+        element.classList.add('namib-heading-visible')
+      }
+    }
+
+    function draw(progress: number) {
+      for (const id of actors) {
+        const from = origins[id]
+        if (from) markers.current[id]?.setLatLng(interpolate(from, props.positions[id], progress))
+      }
+      if (following && props.canFollow && instance) {
+        const { x, y } = instance.getSize()
+        const explorer = markers.current.explorer?.getLatLng()
+        if (explorer) instance.panInside(explorer, { padding: [Math.round(x * 0.24), Math.round(y * 0.25)], animate: false })
+      }
+    }
+
+    if (prefersInstant) {
+      draw(1)
+      return
+    }
+
+    const started = performance.now()
+    let frame: number
+    const step = (now: number) => {
+      const progress = Math.min(1, Math.max(0, (now - started) / timing.tick))
+      draw(progress)
+      if (progress < 1) frame = window.requestAnimationFrame(step)
+    }
+    frame = window.requestAnimationFrame(step)
+    return () => window.cancelAnimationFrame(frame)
+  }, [props.positions, props.playing, props.reported, props.selectedActor, props.canFollow, following])
+
+  useEffect(() => {
+    const paths = lines.current
+    if (!paths) return
+    const { traveled, remaining } = routeProgress(props.route, props.elapsed)
+    const alternate = props.alternateVisible ? routeProgress('gravel-track', props.elapsed).remaining : []
+    paths.remainingCasing.setLatLngs(remaining)
+    paths.remaining.setLatLngs(remaining)
+    paths.traveled.setLatLngs(traveled)
+    paths.alternateCasing.setLatLngs(alternate)
+    paths.alternate.setLatLngs(alternate)
+  }, [props.route, props.elapsed, props.alternateVisible])
+
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance || !props.reported) return
+    const area = circle(observation.position, {
+      radius: 180, color: '#b66900', weight: 2, dashArray: '5 5',
+      fillColor: '#ffb73a', fillOpacity: 0.23, interactive: false,
+    }).addTo(instance)
+    const pin = marker(observation.position, {
+      icon: placeIcon('Scout observation', 'warning'), title: 'Open scout observation', zIndexOffset: 650,
+    }).addTo(instance).on('click', () => current.current.onObservation())
+    return () => { area.remove(); pin.remove() }
+  }, [props.reported])
+
+  const frameRoute = useCallback(() => {
+    const instance = leaflet.current
+    if (!instance || !container.current) return
+    const width = container.current.clientWidth
+    const alternate = props.alternateVisible ? routes['gravel-track'].points : []
+    const report = props.reported ? [observation.position] : []
+    const points = [...routes[props.route].points, ...alternate, ...report, ...Object.values(current.current.positions)]
+    const view = latLngBounds(points)
+    instance.fitBounds(view, {
+      paddingTopLeft: width > 720 ? [345, 110] : [24, 100],
+      paddingBottomRight: width > 720 ? [120, 75] : [45, 52],
+      maxZoom: width > 720 ? 14 : 13.5,
+      animate: false,
+    })
+  }, [props.route, props.alternateVisible, props.reported])
+
+  useEffect(() => {
+    if (!cameraMoved.current) frameRoute()
+  }, [frameRoute])
+
+  function toggleFollow() {
+    if (following) {
+      pauseFollow()
+      return
+    }
+    cameraMoved.current = false
+    setFollowing(true)
+    leaflet.current?.panTo(props.positions.explorer, { animate: !prefersReducedMotion() })
+  }
+
+  function zoom(inward: boolean) {
+    pauseFollow()
+    if (inward) leaflet.current?.zoomIn()
+    else leaflet.current?.zoomOut()
+  }
+
+  return (
+    <div className={`namib-map-shell${expanded ? ' is-expanded' : ''}`}>
+      <div ref={container} className="namib-map" role="region" aria-label="Interactive expedition map" />
+      <div className="namib-basemaps" aria-label="Basemap">
+        <button type="button" aria-pressed={basemap === 'satellite'} onClick={() => setBasemap('satellite')}>Satellite</button>
+        <button type="button" aria-pressed={basemap === 'streets'} onClick={() => setBasemap('streets')}>Streets</button>
+        <a href={earthUrl} target="_blank" rel="noreferrer">Google Earth ↗</a>
+      </div>
+      <div className="namib-map-tools" aria-label="Map controls">
+        <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoom(true)}><Icon name="plus" /></button>
+        <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => zoom(false)}><Icon name="minus" /></button>
+        <button type="button" title="Recenter on route" aria-label="Recenter on route" onClick={() => {
+          cameraMoved.current = false
+          setFollowing(false)
+          frameRoute()
+        }}><Icon name="map" /></button>
+        {props.canFollow && (
+          <button type="button" title="Follow explorer" aria-label="Follow explorer" aria-pressed={following} onClick={toggleFollow}><Icon name="locate" /></button>
+        )}
+        <button type="button" className="namib-map-expand" aria-label={expanded ? 'Shrink map' : 'Expand map'} aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
+          <Icon name={expanded ? 'collapse' : 'expand'} />
+        </button>
+      </div>
+      <div className="namib-map-legend" aria-label="Route legend">
+        {props.elapsed > 0 && <span><i className="namib-line-sample is-traveled" />Traveled</span>}
+        {props.elapsed < timing.arrival && <span><i className="namib-line-sample" />Remaining</span>}
+        {props.alternateVisible && <span><i className="namib-line-sample is-dashed" />Alternate</span>}
+      </div>
+      <div className="namib-map-credit">
+        {basemap === 'satellite' ? <>
+          <a href="https://maps.eox.at/" target="_blank" rel="noreferrer">EOxCloudless</a>
+          {' by EOX IT Services GmbH · Modified Copernicus Sentinel data 2016–2017, 2025'}
+        </> : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>}
+      </div>
+    </div>
+  )
+}
