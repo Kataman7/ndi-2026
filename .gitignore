@@ -1,8 +1,5 @@
 node_modules/
-backend/web/dist/*
-!backend/web/dist/.gitkeep
-coverage.out
-coverage.html
+backend/web/dist/
 /bin/
 .env
 .env.*
@@ -11,3 +8,12 @@ coverage.html
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/

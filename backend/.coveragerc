@@ -1,0 +1,10 @@
+# Used by `pytest --cov` (Toyota pipeline and `make test`).
+[run]
+source = app
+branch = true
+
+[report]
+show_missing = true
+skip_covered = true
+exclude_also =
+    if __name__ == .__main__.:

@@ -1,13 +1,27 @@
 import { useEffect, useState } from 'react'
 import './App.css'
-import { Items } from './pages/Items'
+import { AlertBanner } from './components/AlertBanner'
+import { Checklist } from './pages/Checklist'
+import { Cockpit } from './pages/Cockpit'
+import { HQ } from './pages/HQ'
 import { Logs } from './pages/Logs'
+import { Vigilance } from './pages/Vigilance'
 
-// Minimal hash router: no dependency, works with the Go SPA fallback.
-type Route = 'home' | 'admin/logs'
+// Minimal hash router: no dependency, works with the SPA fallback of the backend.
+const ROUTES = {
+  home: { label: 'Cockpit', page: Cockpit },
+  checklist: { label: 'Check-list', page: Checklist },
+  vigilance: { label: 'Vigilance', page: Vigilance },
+  hq: { label: 'QG', page: HQ },
+  'admin/logs': { label: 'Logs', page: Logs },
+} as const
+type Route = keyof typeof ROUTES
 
 function useRoute(): Route {
-  const read = () => (location.hash.replace(/^#\/?/, '') || 'home') as Route
+  const read = (): Route => {
+    const r = location.hash.replace(/^#\/?/, '')
+    return r in ROUTES ? (r as Route) : 'home'
+  }
   const [route, setRoute] = useState<Route>(read)
   useEffect(() => {
     const on = () => setRoute(read())
@@ -19,25 +33,28 @@ function useRoute(): Route {
 
 export default function App() {
   const route = useRoute()
+  const Page = ROUTES[route].page
   return (
     <>
       <a className="skip" href="#main">
         Aller au contenu
       </a>
       <header className="topbar">
-        <strong>NDI 2026</strong>
+        <strong>Namib</strong>
         <nav aria-label="Navigation principale">
-          <a href="#/" aria-current={route === 'home' ? 'page' : undefined}>
-            Accueil
-          </a>
-          <a href="#/admin/logs" aria-current={route === 'admin/logs' ? 'page' : undefined}>
-            Logs (admin)
-          </a>
+          {(Object.keys(ROUTES) as Route[]).map((r) => (
+            <a key={r} href={r === 'home' ? '#/' : `#/${r}`} aria-current={route === r ? 'page' : undefined}>
+              {ROUTES[r].label}
+            </a>
+          ))}
         </nav>
       </header>
-      <main id="main">{route === 'admin/logs' ? <Logs /> : <Items />}</main>
+      <AlertBanner />
+      <main id="main">
+        <Page />
+      </main>
       <footer className="foot">
-        Astuce : <code>curl {location.host}</code> affiche la version terminal.
+        Astuce : <code>curl {location.host}</code> affiche le cockpit en mode terminal.
       </footer>
     </>
   )

@@ -17,20 +17,20 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-python@v5
         with:
-          go-version-file: backend/go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - run: go vet ./...
-      - name: Tests + coverage
-        run: |
-          go test -race -coverprofile=coverage.out ./...
-          go tool cover -func=coverage.out | tail -1
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: pip install -r requirements-dev.txt
+      - name: ruff
+        run: ruff check . && ruff format --check .
+      - name: Tests + coverage (Cobertura, same as the Toyota pipeline)
+        run: pytest --cov --cov-report=term --cov-report=xml:coverage.xml
       - uses: actions/upload-artifact@v4
         with:
-          name: coverage
-          path: backend/coverage.out
+          name: coverage-backend
+          path: backend/coverage.xml
 
   frontend:
     runs-on: ubuntu-latest
@@ -46,6 +46,12 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: Tests + coverage (LCOV)
+        run: npm run coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-frontend
+          path: frontend/coverage/lcov.info
       - run: npm run build
 
   docker:
@@ -54,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ndi-2026 .
-      - name: Image size (défi dRAMe)
+      - name: Image size
         run: |
           SIZE=$(docker image inspect ndi-2026 --format '{{.Size}}')
           echo "### Docker image size: $((SIZE/1024)) KiB" >> "$GITHUB_STEP_SUMMARY"
@@ -62,10 +68,9 @@ jobs:
       - name: Smoke test (offline)
         run: |
           docker run -d --network none --name app ndi-2026
-          sleep 2
-          docker exec app /app healthcheck && echo "healthy"
+          for i in $(seq 1 15); do
+            docker exec app python -m app healthcheck && echo "healthy" && break
+            sleep 1
+          done
+          docker exec app python -m app healthcheck
           docker rm -f app
-
-  # ---- Défi « Développez façon TPS » (Toyota) ----
-  # Paste the ~3 lines given on the défi page once the night starts
-  # (their pipeline scans quality / security / dependencies on push to main).

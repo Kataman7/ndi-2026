@@ -1,0 +1,10 @@
+line-length = 120
+target-version = "py312"
+
+[lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "C4", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]  # French text uses typographic quotes/apostrophes
+
+[lint.per-file-ignores]
+"tests/**" = ["S101", "S311"]  # asserts and non-crypto random are fine in tests
+"app/simulator.py" = ["S311"]  # simulated sensors, not cryptography

@@ -1,72 +1,80 @@
-# NDI 2026
+# NDI 2026 — Seul dans le Namib
 
-Projet de l'équipe pour la **Nuit de l'Info 2026**.
+Projet de l'équipe **Claude خليها على** pour la **Nuit de l'Info 2026**.
 
-Go API (stdlib only, zero dependencies) + React-style front (Preact via `preact/compat`, Vite), shipped as **one static binary**
-(the front is embedded) in a `scratch` Docker image.
+Sujet : *l'assistance numérique d'un explorateur en conditions extrêmes*. Stéphane Lévin
+passe 121 jours seul dans le désert du Namib. Notre application web (pensée mobile) l'aide
+à garder toute sa concentration : cockpit numérique, alertes, check-lists et télé-assistance
+vers le QG.
+
+Stack : **Python 3.12 + FastAPI** (API) et **React + Vite** (front), servis par une seule
+app dans un conteneur Docker.
 
 ## Démarrer
 
 ```bash
-# prérequis : Go 1.24+, Node 22+
-cd frontend && npm install && cd ..
-make dev          # API :8080 + Vite :5173 (proxy /api et /mcp)
+# prérequis : Python 3.12+, Node 22+
+make setup        # venv Python + dépendances front
+make dev          # API :8080 (auto-reload) + Vite :5173 (proxy /api et /mcp)
 ```
 
-| Commande       | Effet                                              |
-| -------------- | -------------------------------------------------- |
-| `make dev`     | API + front en hot-reload                          |
-| `make test`    | `go vet` + tests + couverture                      |
-| `make lint`    | gofmt + oxlint                                     |
-| `make build`   | binaire unique `bin/app` (front embarqué)          |
-| `make docker`  | image `ndi-2026` ; `make size` pour sa taille      |
+| Commande      | Effet                                                              |
+| ------------- | ------------------------------------------------------------------ |
+| `make dev`    | API + front en hot-reload                                          |
+| `make test`   | pytest + couverture (Cobertura) puis Vitest + couverture (LCOV)    |
+| `make lint`   | ruff (lint + format) et oxlint                                     |
+| `make fmt`    | reformate le Python                                                |
+| `make build`  | build du front dans `backend/web/dist`, servi par FastAPI          |
+| `make docker` | image `ndi-2026` (healthcheck hors ligne)                          |
 
-## Structure
+Doc interactive de l'API : http://localhost:8080/docs
 
-```
-backend/
-  main.go        serveur, embed du front, mode healthcheck
-  server.go      routes, middleware (request-id, access log, recover)
-  store.go       modèle "Item" générique  ← à adapter au sujet national
-  textmode.go    rendu texte 80 colonnes pour curl
-  logs.go        logs JSON + buffer consultable
-  mcp.go         serveur MCP (JSON-RPC sur HTTP)
-  web/dist/      build Vite (généré, embarqué)
-frontend/src/
-  api.ts         client typé
-  pages/Items.tsx   CRUD de démo
-  pages/Logs.tsx    explorateur de logs admin
-```
+## Les 4 chantiers du sujet
+
+Chaque chantier = un module backend + une page front, pour travailler en parallèle sans conflits.
+
+| Chantier | Backend | Front | Contenu |
+| -------- | ------- | ----- | ------- |
+| **Cockpit numérique** | `app/cockpit.py` | `pages/Cockpit.tsx` | environnement, position, constantes, robots, prévisions |
+| **Alertes** | `app/alerts.py` | `components/AlertBanner.tsx` | règles (coup de chaleur, déshydratation, tempête, serpent, batterie), acquittement |
+| **Check-list & sorties** | `app/checklist.py` | `pages/Checklist.tsx` | protocoles quotidiens/hebdo, vérification du sac avant de quitter le camp |
+| **Télé-assistance vie** | `app/vigilance.py`, `app/hq.py` | `pages/Vigilance.tsx`, `pages/HQ.tsx` | test de réaction, référence personnelle, synthèse QG « Star Command » |
+
+Socle commun :
+
+- `app/simulator.py` : capteurs simulés et déterministes (désert à 47 °C, sol à 70 °C, tempêtes
+  de sable, marche quotidienne, robots QrX16 et CH2019). À remplacer par de vraies sources en
+  gardant les mêmes dataclasses.
+- `app/logs.py`, `app/middleware.py` : logs JSON corrélés par `request_id`, crashs récupérés avec la stack.
+- `app/textmode.py` : version terminal (curl) sur 80 colonnes.
+- `app/mcp.py` : serveur MCP.
 
 ## API
 
-| Méthode | Route                       | Rôle                                   |
-| ------- | --------------------------- | -------------------------------------- |
-| GET     | `/api/health`               | santé                                  |
-| GET     | `/api/items?q=`             | liste / recherche                      |
-| POST    | `/api/items`                | création `{title, description, tags}`  |
-| GET/DEL | `/api/items/{id}`           | lecture / suppression                  |
-| GET     | `/api/admin/logs`           | `level, component, q, request_id, limit` |
-| GET     | `/api/admin/logs/stats`     | compteurs par niveau / composant       |
-| POST    | `/api/debug/fail?kind=`     | démo : `error`, `db`, `panic`          |
-| POST    | `/mcp`                      | serveur MCP                            |
+| Méthode | Route | Rôle |
+| ------- | ----- | ---- |
+| GET | `/api/cockpit` | instantané capteurs (texte pour curl) |
+| GET | `/api/cockpit/forecast?hours=` | prévisions horaires + risque de tempête |
+| GET/POST | `/api/alerts` | alertes (`?active_only=true`) / en lever une |
+| POST | `/api/alerts/evaluate` | appliquer les règles aux capteurs actuels |
+| POST | `/api/alerts/{id}/ack` | acquitter |
+| GET | `/api/tasks` · POST `/api/tasks/{id}/done` | protocoles de mission |
+| GET | `/api/equipment` · PATCH `/api/equipment/{id}` | matériel et batteries |
+| POST | `/api/sortie/check` | prêt à partir ? manquants, batteries, eau, poids |
+| GET | `/api/vigilance` · POST `/api/vigilance/tests` | tests de réaction |
+| GET | `/api/hq/summary` | synthèse QG : nominal / attention / danger |
+| GET | `/api/admin/logs`, `/api/admin/logs/stats` | explorateur de logs |
+| POST | `/api/debug/fail?kind=` | démo : `error`, `db`, `panic` |
+| POST | `/mcp` | serveur MCP |
 
-## Défis déjà préparés
+## Défis
 
-| Défi | Ce qui est en place | Reste à faire |
-| ---- | ------------------- | ------------- |
-| **curl-moi ça** | `curl <host>/`, `/api/items`, `/api/items/1` → `text/plain` UTF-8, ≤ 80 col. Détection User-Agent + Accept, `?format=text` pour forcer. Testé. | Adapter `renderHomeText` au sujet. Tester depuis un autre réseau avec le vrai curl. |
-| **Un café, deux sucres, trois erreurs dans les logs** | Logs JSON structurés (stdout + mémoire), `request_id` sur chaque requête et dans la réponse, panics récupérés avec stack, composant + `hint`. Page `#/admin/logs` : filtres, live, stats, corrélation par request-id. | Logger les vrais composants du sujet (`component`, `hint`). |
-| **IA qu'à demander (MCP)** | `/mcp` : `initialize`, `tools/list`, `tools/call` ; outils `list_items`, `get_item`, `create_item`, `search_logs`. | Ajouter les outils métier. Démo : `npx @modelcontextprotocol/inspector` → `http://localhost:8080/mcp`, ou l'ajouter comme connecteur dans Claude. |
-| **Le dRAMe de la pénurie** | Build multi-étapes → binaire statique `-s -w` + UPX → `scratch`, fonctionne hors ligne (`--network none` testé en CI). | `make size`, garder le front léger. |
-| **Développez façon TPS** | CI GitHub Actions : gofmt, vet, tests `-race`, couverture (~87 %), lint + build front, build Docker. | Coller les ~3 lignes du défi dans `.github/workflows/ci.yml`. Commits petits et fréquents, couverture qui monte. |
+| Défi | En place |
+| ---- | -------- |
+| **Développez façon TPS** (Toyota) | `.github/workflows/tps-challenge.yml` (copié tel quel, ne pas modifier). Couverture backend en Cobertura (pytest-cov) et front en LCOV (Vitest), toutes deux reprises par le pipeline Toyota. |
+| **curl-moi ça** | `curl <host>/` affiche le cockpit, les alertes et les prévisions en texte UTF-8 sur 80 colonnes. Aussi `/api/cockpit`, `/api/alerts`, `/api/hq/summary`. `?format=text` pour forcer. |
+| **Un café, deux sucres, trois erreurs dans les logs** | logs JSON (stdout + mémoire), `request_id` partout, composants métier (`alerts`, `checklist`, `vigilance`, `mcp`…), page `#/admin/logs`. |
+| **IA qu'à demander (MCP)** | outils `get_cockpit`, `get_forecast`, `list_alerts`, `raise_alert`, `check_sortie`, `list_tasks`, `hq_summary`, `search_logs`. Démo : `npx @modelcontextprotocol/inspector` → `http://localhost:8080/mcp`. |
 
-Front (accessibilité de base déjà là) : `lang="fr"`, lien d'évitement, focus visible, mode sombre,
-`prefers-reduced-motion`, labels sur tous les champs, `role="alert"` pour les erreurs.
-
-## Règles d'équipe pour la nuit
-
-- `main` doit toujours être vert. Petites branches, PR rapides, ou commit direct si c'est trivial.
-- Pas de secret dans le repo (`.env` est ignoré).
-- Chaque nouvelle route : un test (la couverture compte pour TPS).
-- Erreurs : `a.log.ErrorContext(ctx, "msg", "component", "xxx", "hint", "quoi faire")`.
+Avant de commencer : [REGLES_EQUIPE.md](REGLES_EQUIPE.md) (règles de la nuit), puis
+[CONTRIBUTING.md](CONTRIBUTING.md) (comment coder et tester).
