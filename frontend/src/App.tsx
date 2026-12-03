@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import { AlertBanner } from './components/AlertBanner'
+import { McpProposals } from './components/McpProposals'
 import { Assistant } from './pages/Assistant'
 import { Checklist } from './pages/Checklist'
 import { Cockpit } from './pages/Cockpit'
@@ -63,6 +64,7 @@ export default function App() {
         </nav>
       </header>
       <AlertBanner />
+      {route !== 'ia' && <McpProposals variant="banner" />}
       <main id="main">
         <Page />
       </main>

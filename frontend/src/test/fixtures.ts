@@ -3,6 +3,7 @@ import type {
   Equipment,
   ForecastHour,
   HQSummary,
+  McpActions,
   McpActivity,
   McpInfo,
   Snapshot,
@@ -105,6 +106,34 @@ export const mcpInfo: McpInfo = {
   resources: ['namib://manuel-assistant'],
 }
 
+export const noActions: McpActions = { pin_required: false, actions: [] }
+
+export const proposals: McpActions = {
+  pin_required: false,
+  actions: [
+    {
+      id: 'A-1A2B3C',
+      tool: 'raise_alert',
+      summary: 'Lever une alerte critique « tempête de sable »',
+      status: 'en_attente',
+      created_at: '2026-12-03T12:00:00Z',
+      expires_at: '2099-01-01T00:00:00Z',
+      decided_at: null,
+      result_ref: null,
+    },
+    {
+      id: 'A-OLD001',
+      tool: 'raise_alert',
+      summary: 'Lever une alerte attention « serpent »',
+      status: 'validee',
+      created_at: '2026-12-03T11:00:00Z',
+      expires_at: '2026-12-03T11:10:00Z',
+      decided_at: '2026-12-03T11:02:00Z',
+      result_ref: '#4',
+    },
+  ],
+}
+
 type Reply = { status?: number; body?: unknown }
 
 // A fake backend: answers every route with the fixtures above unless overridden.
@@ -137,6 +166,8 @@ export function serveApi(overrides: Record<string, (init?: RequestInit) => Reply
         return { body: mcpActivity }
       case 'GET /api/mcp/info':
         return { body: mcpInfo }
+      case 'GET /api/mcp/actions':
+        return { body: noActions }
       default:
         return { status: 404, body: { detail: 'not found' } }
     }
