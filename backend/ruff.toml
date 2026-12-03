@@ -7,3 +7,4 @@ ignore = ["RUF001", "RUF002", "RUF003"]  # French text uses typographic quotes/a
 
 [lint.per-file-ignores]
 "tests/**" = ["S101", "S311"]  # asserts and non-crypto random are fine in tests
+"app/simulator.py" = ["S311"]  # simulated sensors, not cryptography
