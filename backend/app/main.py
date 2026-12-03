@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from app import admin, alerts, checklist, cockpit, hq, middleware, vigilance
+from app import admin, alerts, checklist, cockpit, hq, middleware, textmode, vigilance
 from app.deps import Clock
 from app.logs import Logger, LogStore
 from app.simulator import Simulator
@@ -49,11 +49,16 @@ def create_app(
 
     @app.get("/api/health", tags=["meta"])
     def health(request: Request):
-        return {"status": "ok", "uptime_s": int(time.monotonic() - request.app.state.started)}
+        uptime = int(time.monotonic() - request.app.state.started)
+        if textmode.is_terminal(request):
+            return textmode.text(f"status: ok\nuptime: {uptime}s\n")
+        return {"status": "ok", "uptime_s": uptime}
 
     @app.get("/{path:path}", include_in_schema=False)
-    def frontend(path: str) -> Response:
+    def frontend(request: Request, path: str) -> Response:
         """Serve the built SPA; unknown paths fall back to index.html (hash router)."""
+        if textmode.is_terminal(request):
+            return terminal_page(request, path)
         if path.startswith("api/"):
             return Response('{"error":"not found"}', status_code=404, media_type="application/json")
         root = web_dir.resolve()
@@ -68,3 +73,13 @@ def create_app(
         return FileResponse(index)
 
     return app
+
+
+def terminal_page(request: Request, path: str) -> Response:
+    if path:
+        return textmode.text("404 - introuvable\n", status_code=404)
+    state = request.app.state
+    at = state.clock()
+    return textmode.text(
+        textmode.render_home(state.sim.snapshot(at), state.alerts.list(active_only=True), state.sim.forecast(at, 6))
+    )

@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
+from app import textmode
 from app.deps import Log, Now
 from app.simulator import Simulator, Snapshot
 
@@ -145,7 +146,9 @@ def record(store: AlertStore, data: AlertIn, at: datetime, log) -> Alert:
 
 
 @router.get("")
-def list_alerts(store: Store, active_only: bool = False) -> list[Alert]:
+def list_alerts(request: Request, store: Store, active_only: bool = False) -> list[Alert]:
+    if textmode.is_terminal(request):
+        return textmode.text(textmode.render_alerts(store.list(active_only=True)))
     return store.list(active_only)
 
 

@@ -53,7 +53,15 @@ def test_robots(sim):
     assert mule.id == "QrX16" and mule.detail == "suit l'explorateur"
     assert guard.id == "CH2019"
     assert sim.robots(NIGHT)[0].battery_pct == 100
-    assert sim.robots(EVENING)[0].detail == "garé au camp"
+    evening_mule = sim.robots(EVENING)[0]
+    assert evening_mule.detail == "garé au camp"
+    assert evening_mule.battery_pct > sim.robots(EVENING.replace(hour=16))[0].battery_pct  # recharging
+
+
+def test_explorer_recovers_at_night(sim):
+    six_pm = EVENING.replace(hour=16)
+    late = EVENING.replace(hour=21)  # 23:00 local
+    assert sim.snapshot(late).vitals.hydration_pct > sim.snapshot(six_pm).vitals.hydration_pct
 
 
 def test_mule_battery_runs_low_late_in_the_day(sim):

@@ -110,6 +110,15 @@ class Simulator:
         """0 at night, rising to 1 around 12:30."""
         return max(0.0, math.sin(math.pi * (hour - 6) / 13))
 
+    @staticmethod
+    def _fatigue_hours(hour: float) -> float:
+        """Hours of effort accumulated today: grows from 6 am to 6 pm, recovers at camp by night."""
+        if hour < 6:
+            return 0.0
+        if hour <= 18:
+            return hour - 6
+        return max(0.0, 12 - 2 * (hour - 18))  # resting / recharging at camp
+
     def _out_of_camp(self, hour: float) -> float:
         """0 in camp, 1 at the farthest point of the daily walk (around noon)."""
         return max(0.0, math.sin(math.pi * (hour - 6) / 12)) if 6 <= hour <= 18 else 0.0
@@ -153,7 +162,7 @@ class Simulator:
         walking = self._out_of_camp(hour) > 0.05
         heat = max(0.0, env.air_temp_c - 30) / 17  # 0 (mild) .. 1 (47 °C)
         effort = 1.0 if walking else 0.0
-        hours_out = max(0.0, min(hour, 18) - 6) if hour >= 6 else 0.0
+        hours_out = self._fatigue_hours(hour)
         return Vitals(
             heart_rate_bpm=round(62 + 38 * effort + 22 * heat * effort + rng.uniform(-3, 3)),
             body_temp_c=round(36.7 + 1.5 * heat * effort + 0.3 * heat + rng.uniform(-0.1, 0.1), 1),
@@ -164,7 +173,7 @@ class Simulator:
 
     def robots(self, when: datetime) -> tuple[Robot, ...]:
         hour = self.local_hour(when)
-        mule_battery = round(100 - 7 * max(0.0, min(hour, 18) - 6)) if hour >= 6 else 100
+        mule_battery = round(100 - 7 * self._fatigue_hours(hour))
         snake = self._rng(when, 15, "snake").random() < 0.08
         guard_battery = round(55 + 45 * math.cos(2 * math.pi * hour / 24) ** 2)
         mule = Robot(
