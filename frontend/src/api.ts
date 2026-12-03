@@ -1,10 +1,90 @@
-// Tiny typed client for the Go API. Rename Item once the national subject is known.
-export type Item = {
+// Typed client for the FastAPI backend (see backend/app/*.py for the source of truth).
+
+export type Environment = {
+  air_temp_c: number
+  ground_temp_c: number
+  humidity_pct: number
+  wind_kmh: number
+  uv_index: number
+  sandstorm: boolean
+}
+export type Position = {
+  lat: number
+  lon: number
+  heading_deg: number
+  distance_to_camp_km: number
+  distance_to_helipad_km: number
+}
+export type Vitals = {
+  heart_rate_bpm: number
+  body_temp_c: number
+  hydration_pct: number
+  spo2_pct: number
+  activity: 'repos' | 'marche'
+}
+export type Robot = { id: string; role: string; battery_pct: number; status: string; detail: string }
+export type Snapshot = { time: string; environment: Environment; position: Position; vitals: Vitals; robots: Robot[] }
+export type ForecastHour = { time: string; air_temp_c: number; wind_kmh: number; storm_risk_pct: number }
+
+export type Severity = 'info' | 'warning' | 'critical'
+export type Alert = {
+  id: number
+  kind: string
+  severity: Severity
+  message: string
+  source: string
+  created_at: string
+  acknowledged: boolean
+}
+
+export type Task = {
   id: string
   title: string
-  description: string
-  tags: string[]
-  created_at: string
+  category: 'sante' | 'materiel' | 'survie' | 'camp'
+  frequency: 'daily' | 'weekly' | 'once'
+  last_done_at: string | null
+  due: boolean
+}
+export type Equipment = { id: string; name: string; category: string; weight_kg: number; battery_pct: number | null }
+export type SortieIn = { duration_h: number; mode: 'pied' | 'robot'; packed: string[]; water_l: number }
+export type SortieCheck = {
+  ready: boolean
+  missing: string[]
+  low_battery: { id: string; name: string; battery_pct: number; required_pct: number }[]
+  water_needed_l: number
+  water_packed_l: number
+  total_weight_kg: number
+  max_weight_kg: number
+  warnings: string[]
+}
+
+export type VigilanceStatus = 'ok' | 'degraded' | 'critical'
+export type VigilanceResult = {
+  id: number
+  at: string
+  median_ms: number
+  baseline_ms: number
+  score: number
+  status: VigilanceStatus
+  activity: number | null
+}
+export type VigilanceState = {
+  latest: VigilanceResult | null
+  baseline_ms: number
+  overdue: boolean
+  history: VigilanceResult[]
+}
+
+export type HQSummary = {
+  time: string
+  status: 'nominal' | 'attention' | 'danger'
+  position: Position
+  vitals: Vitals
+  vigilance: VigilanceStatus | 'unknown'
+  vigilance_overdue: boolean
+  active_alerts: number
+  critical_alerts: number
+  tasks_due: number
 }
 
 export type LogEntry = {
@@ -13,7 +93,7 @@ export type LogEntry = {
   level: 'DEBUG' | 'INFO' | 'WARN' | 'ERROR'
   component: string
   message: string
-  request_id?: string
+  request_id?: string | null
   attrs?: Record<string, unknown>
 }
 
@@ -29,16 +109,32 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.status === 204 ? (undefined as T) : res.json()
 }
 
+const post = <T>(path: string, body?: unknown) =>
+  req<T>(path, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
+
 export const api = {
-  items: (q = '') => req<Item[]>(`/api/items${q ? `?q=${encodeURIComponent(q)}` : ''}`),
-  createItem: (data: Pick<Item, 'title' | 'description'> & { tags?: string[] }) =>
-    req<Item>('/api/items', { method: 'POST', body: JSON.stringify(data) }),
-  deleteItem: (id: string) => req<void>(`/api/items/${id}`, { method: 'DELETE' }),
-  logs: (params: Record<string, string>) =>
-    req<LogEntry[]>(`/api/admin/logs?${new URLSearchParams(params)}`),
+  cockpit: () => req<Snapshot>('/api/cockpit'),
+  forecast: (hours = 12) => req<ForecastHour[]>(`/api/cockpit/forecast?hours=${hours}`),
+
+  alerts: (activeOnly = true) => req<Alert[]>(`/api/alerts?active_only=${activeOnly}`),
+  raiseAlert: (data: { message: string; severity?: Severity; kind?: string }) => post<Alert>('/api/alerts', data),
+  ackAlert: (id: number) => post<Alert>(`/api/alerts/${id}/ack`),
+  evaluateAlerts: () => post<Alert[]>('/api/alerts/evaluate'),
+
+  tasks: () => req<Task[]>('/api/tasks'),
+  completeTask: (id: string) => post<Task>(`/api/tasks/${encodeURIComponent(id)}/done`),
+  equipment: () => req<Equipment[]>('/api/equipment'),
+  checkSortie: (data: SortieIn) => post<SortieCheck>('/api/sortie/check', data),
+
+  vigilance: () => req<VigilanceState>('/api/vigilance'),
+  submitVigilance: (reaction_ms: number[]) => post<VigilanceResult>('/api/vigilance/tests', { reaction_ms }),
+
+  hq: () => req<HQSummary>('/api/hq/summary'),
+
+  logs: (params: Record<string, string>) => req<LogEntry[]>(`/api/admin/logs?${new URLSearchParams(params)}`),
   logStats: () =>
     req<{ total: number; levels: Record<string, number>; error_components: Record<string, number> }>(
       '/api/admin/logs/stats',
     ),
-  fail: (kind: 'error' | 'panic' | 'db') => req<void>(`/api/debug/fail?kind=${kind}`, { method: 'POST' }),
+  fail: (kind: 'error' | 'panic' | 'db') => post<void>(`/api/debug/fail?kind=${kind}`),
 }
