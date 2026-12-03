@@ -12,6 +12,6 @@ jobs:
     with:
       team-name: "Claude خليها على"
       identity-hash: "f25312bbfa4601534b912c1501b6b1f5c37b046fae63162d649767d882f77e4b"
-      sonar-org: "ndi-2026-khaliha-ala-claude_ndi-2026"
+      sonar-org: "ndi-2026-khaliha-ala-claude"
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
