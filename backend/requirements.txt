@@ -1,0 +1,3 @@
+# Runtime dependencies (kept small: audited by Trivy in the Toyota pipeline).
+fastapi==0.165.1
+uvicorn==0.55.0

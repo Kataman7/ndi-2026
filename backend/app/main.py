@@ -1,0 +1,62 @@
+"""Application factory. `create_app()` wires routers, middleware and state."""
+
+from __future__ import annotations
+
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, HTMLResponse, Response
+
+from app import admin, middleware
+from app.deps import Clock
+from app.logs import Logger, LogStore
+
+WEB_DIR = Path(__file__).resolve().parent.parent / "web" / "dist"
+
+NOT_BUILT = (
+    "<!doctype html><meta charset=utf-8><title>NDI</title>"
+    "<p>API up. Frontend not built yet: <code>make build</code>.</p>"
+)
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def create_app(
+    *,
+    logger: Logger | None = None,
+    clock: Clock = utc_now,
+    web_dir: Path = WEB_DIR,
+) -> FastAPI:
+    app = FastAPI(title="NDI 2026 — assistant de l'explorateur", version="0.1.0")
+    app.state.log = logger or Logger(LogStore())
+    app.state.clock = clock
+    app.state.started = time.monotonic()
+
+    middleware.install(app)
+    app.include_router(admin.router)
+
+    @app.get("/api/health", tags=["meta"])
+    def health(request: Request):
+        return {"status": "ok", "uptime_s": int(time.monotonic() - request.app.state.started)}
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def frontend(path: str) -> Response:
+        """Serve the built SPA; unknown paths fall back to index.html (hash router)."""
+        if path.startswith("api/"):
+            return Response('{"error":"not found"}', status_code=404, media_type="application/json")
+        root = web_dir.resolve()
+        candidate = (root / path).resolve()
+        if path and candidate.is_file() and candidate.is_relative_to(root):
+            immutable = path.startswith("assets/")  # Vite hashes asset names
+            headers = {"Cache-Control": "public, max-age=31536000, immutable"} if immutable else {}
+            return FileResponse(candidate, headers=headers)
+        index = root / "index.html"
+        if not index.is_file():
+            return HTMLResponse(NOT_BUILT)
+        return FileResponse(index)
+
+    return app
