@@ -218,4 +218,33 @@
 }
 @keyframes ridge-travel-row { from { top: 0%; } to { top: var(--to-row); } }
 
+
+
+/* Link cut: the trail greys out behind a road barrier */
+.ridge.is-cut .ridge-line { opacity: .25; }
+.ridge.is-cut .ridge-stop:not(:first-child) { opacity: .45; }
+.ridge-barrier {
+  position: absolute; z-index: 2; top: -6px; left: var(--barrier); width: 12px; height: 52px; margin-left: -6px;
+  border-radius: 3px; background: repeating-linear-gradient(45deg, var(--oxide) 0 8px, #fffaf0 8px 16px);
+  box-shadow: 0 2px 6px #0003;
+}
+.ridge.is-cut figcaption { border-left-color: var(--oxide); }
+
+/* Human controls: what only a person can do */
+.controls { margin-top: 2rem; padding: 1.25rem 1.25rem 1rem; border-radius: 12px; background: var(--sage); }
+.controls h2 { margin-top: 0; }
+.control-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1.5rem; padding: .85rem 0; border-top: 1px solid var(--line); }
+.control-row p { margin: .15rem 0 0; }
+.control-row .actions { margin: 0; }
+.ia-room button.danger-button { background: var(--oxide); color: #fffaf0; }
+.jury-key { padding: .75rem 1rem; border-radius: 10px; background: var(--paper); border: 2px dashed var(--dune-2); }
+.jury-key code { word-break: break-all; font-weight: 700; }
+.jury-key pre { overflow-x: auto; font-size: .8rem; }
+.seal { margin: .75rem 0 0; padding-left: 1.4rem; position: relative; font-size: .9rem; }
+.seal::before { content: ''; position: absolute; left: 0; top: .3rem; width: .85rem; height: .85rem; border-radius: 50%; background: var(--pine); }
+.seal.is-broken { color: var(--oxide); font-weight: 750; }
+.seal.is-broken::before { background: var(--oxide); }
+@media (max-width: 560px) {
+  .ridge-barrier { top: var(--barrier-row); left: -4px; width: 32px; height: 12px; margin: -6px 0 0; }
+}
 @media (prefers-reduced-motion: reduce) { .ridge-packet { animation: none; } }

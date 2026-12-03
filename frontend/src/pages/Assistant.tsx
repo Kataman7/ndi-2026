@@ -3,6 +3,7 @@ import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
 import { Desert } from './ia/Desert'
+import { HumanControls } from './ia/HumanControls'
 import { journey } from './ia/gates'
 import './ia/ia.css'
 import { Ridge } from './ia/Ridge'
@@ -24,6 +25,7 @@ const TOOLS_FR: Record<string, string> = {
   check_sortie: 'Vérifier le sac avant une sortie : matériel, batteries, eau.',
   list_tasks: 'Lire les protocoles du jour.',
   hq_summary: 'Lire la synthèse du QG Star Command.',
+  get_vigilance: 'Lire la vigilance de l’explorateur (tests de réaction).',
   raise_alert: 'Proposer une alerte, que vous validez ou refusez ici.',
   action_status: 'Suivre une de ses propositions.',
   cancel_action: 'Retirer une de ses propositions, jamais la valider.',
@@ -142,7 +144,7 @@ function JuryMode({ endpoint }: { endpoint: string }) {
 // « IA qu'à demander »: every assistant request crosses the line of defense, in plain sight.
 export function Assistant() {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
-  const { data: info } = usePoll(api.mcpInfo, 60_000)
+  const { data: info, refresh: refreshInfo } = usePoll(api.mcpInfo, 5000)
   const endpoint = `${location.origin}/mcp`
 
   return (
@@ -167,10 +169,21 @@ export function Assistant() {
 
       <div className="ia-trail">
         {error && <p className="error">Liaison interrompue : {error}</p>}
-        <Ridge latest={feed?.events[0] ?? null} byOutcome={feed?.by_outcome ?? {}} />
+        <Ridge
+          latest={feed?.events[0] ?? null}
+          byOutcome={feed?.by_outcome ?? {}}
+          cut={info?.link_active === false}
+        />
       </div>
 
       <McpProposals variant="page" />
+
+      <HumanControls
+        linkActive={info?.link_active ?? true}
+        juryKeys={info?.jury_keys_active ?? 0}
+        endpoint={endpoint}
+        onChange={refreshInfo}
+      />
 
       <div className="ia-columns">
         <section aria-labelledby="ia-journal">

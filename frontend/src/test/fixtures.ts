@@ -93,11 +93,14 @@ export const mcpActivity: McpActivity = {
   injections_neutralised: 1,
   by_tool: { raise_alert: 1, list_alerts: 1, get_cockpit: 1 },
   by_outcome: { refuse: 1, injection_neutralisee: 1, ok: 1 },
+  seal_head: '3fa2c1d4e5b6',
 }
 
 export const mcpInfo: McpInfo = {
   endpoint: '/mcp',
   mode: 'dev',
+  link_active: true,
+  jury_keys_active: 0,
   protocol_versions: ['2025-06-18'],
   tools: [
     { name: 'get_cockpit', description: 'Current environment', access: 'lecture' },
@@ -169,6 +172,8 @@ export function serveApi(overrides: Record<string, (init?: RequestInit) => Reply
         return { body: mcpInfo }
       case 'GET /api/mcp/actions':
         return { body: noActions }
+      case 'GET /api/mcp/activity/seal':
+        return { body: { intact: true, checked: 3, head: '3fa2c1d4e5b6', broken_at: null } }
       default:
         return { status: 404, body: { detail: 'not found' } }
     }

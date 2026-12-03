@@ -37,6 +37,7 @@ const JOURNEYS: Record<McpOutcome, Journey> = {
   non_authentifie: { stop: 'cle', tone: 'blocked', sentence: 'bloquée : clé absente ou fausse' },
   origine_bloquee: { stop: 'origine', tone: 'blocked', sentence: 'bloquée : site non autorisé' },
   trop_de_requetes: { stop: 'origine', tone: 'blocked', sentence: 'freinée : trop de requêtes' },
+  liaison_coupee: { stop: 'ia', tone: 'blocked', sentence: 'bloquée : liaison IA coupée par une personne' },
 }
 
 export const journey = (outcome: McpOutcome): Journey => JOURNEYS[outcome]

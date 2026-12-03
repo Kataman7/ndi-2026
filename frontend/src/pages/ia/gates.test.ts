@@ -15,6 +15,7 @@ const ALL: McpOutcome[] = [
   'non_authentifie',
   'origine_bloquee',
   'trop_de_requetes',
+  'liaison_coupee',
 ]
 
 describe('line of defense', () => {
@@ -22,7 +23,7 @@ describe('line of defense', () => {
     expect(STOPS.map((s) => s.id)).toEqual(['ia', 'cle', 'origine', 'format', 'bouclier', 'humain', 'cockpit'])
     for (const outcome of ALL) {
       const j = journey(outcome)
-      expect(stopIndex(j.stop)).toBeGreaterThan(0)
+      expect(stopIndex(j.stop)).toBeGreaterThanOrEqual(outcome === 'liaison_coupee' ? 0 : 1)
       expect(j.sentence.length).toBeGreaterThan(5)
     }
   })

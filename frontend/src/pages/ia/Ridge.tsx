@@ -10,16 +10,25 @@ const atRow = (i: number) => `${((i + 0.5) / STOPS.length) * 100}%` // vertical 
 export function Ridge({
   latest,
   byOutcome,
+  cut = false,
 }: {
   latest: McpEvent | null
   byOutcome: Partial<Record<McpOutcome, number>>
+  cut?: boolean
 }) {
   const j = latest ? journey(latest.outcome) : null
   const end = j ? stopIndex(j.stop) : -1
   return (
-    <figure className="ridge">
+    <figure className={`ridge${cut ? ' is-cut' : ''}`}>
       <div className="ridge-track">
         <span className="ridge-line" aria-hidden="true" />
+        {cut && (
+          <span
+            className="ridge-barrier"
+            style={{ '--barrier': at(0.5), '--barrier-row': atRow(0.5) } as CSSProperties}
+            aria-hidden="true"
+          />
+        )}
         {latest && j && (
           <span
             key={latest.id}
@@ -45,7 +54,12 @@ export function Ridge({
         </ol>
       </div>
       <figcaption aria-live="polite">
-        {latest && j ? (
+        {cut ? (
+          <>
+            <strong>Liaison coupée.</strong> Aucune IA ne peut joindre le site tant qu'une personne ne la rétablit
+            pas.
+          </>
+        ) : latest && j ? (
           <>
             Dernière demande, <strong>{latest.name}</strong> : {j.sentence}.
           </>
