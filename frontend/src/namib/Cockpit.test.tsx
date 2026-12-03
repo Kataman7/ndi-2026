@@ -202,3 +202,31 @@ it('previews, dispatches and stops rover commands independently of the expeditio
   click('Arrêter le robot')
   expect(screen.getByText('À l’arrêt')).toBeTruthy()
 })
+
+it('opens the incident guide, prepares a simulation draft and returns to the observation', () => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
+  render(<Cockpit />)
+  prepare()
+  click('Start mission')
+  act(() => { vi.advanceTimersByTime(timing.observation) })
+
+  click('Guide · Serpent aperçu')
+  expect(screen.getByRole('dialog', { name: 'Serpent aperçu' })).toBeTruthy()
+  click('Suivant')
+  expect(screen.getByRole('heading', { name: 'Éviter le passage' })).toBeTruthy()
+  click('Préparer un message pour le QG')
+  expect((screen.getByRole('textbox', { name: 'Brouillon local' }) as HTMLTextAreaElement).value)
+    .toMatch(/Simulation[\s\S]*Position de l’explorateur : -24\./)
+  click('Fermer le guide')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+
+  click('Ouvrir le guide de terrain')
+  click('Petite coupure')
+  expect(screen.getByRole('heading', { name: 'Préparer le matériel' })).toBeTruthy()
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
