@@ -37,6 +37,7 @@ describe('<App />', () => {
     ['#/checklist', 'Check-list'],
     ['#/vigilance', 'Vigilance'],
     ['#/hq', 'QG Star Command'],
+    ['#/ia', 'Assistant IA'],
     ['#/admin/logs', "Journal d'erreurs"],
   ])('routes %s', async (hash, heading) => {
     location.hash = hash

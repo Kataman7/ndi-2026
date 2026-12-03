@@ -74,7 +74,7 @@ Socle commun :
 | **Développez façon TPS** (Toyota) | `.github/workflows/tps-challenge.yml` (copié tel quel, ne pas modifier). Couverture backend en Cobertura (pytest-cov) et front en LCOV (Vitest), toutes deux reprises par le pipeline Toyota. |
 | **curl-moi ça** | `curl <host>/` affiche le cockpit, les alertes et les prévisions en texte UTF-8 sur 80 colonnes. Aussi `/api/cockpit`, `/api/alerts`, `/api/hq/summary`. `?format=text` pour forcer. |
 | **Un café, deux sucres, trois erreurs dans les logs** | logs JSON (stdout + mémoire), `request_id` partout, composants métier (`alerts`, `checklist`, `vigilance`, `mcp`…), page `#/admin/logs`. |
-| **IA qu'à demander (MCP)** | outils `get_cockpit`, `get_forecast`, `list_alerts`, `raise_alert`, `check_sortie`, `list_tasks`, `hq_summary`, `search_logs`. Démo : `npx @modelcontextprotocol/inspector` → `http://localhost:8080/mcp`. |
+| **IA qu'à demander (MCP)** | 10 outils dont `find_safe_window` (créneau de sortie sûr), clés lecteur / opérateur, écriture en deux temps avec confirmation humaine, bouclier anti-injection, prompts et ressources, activité en direct sur la page `#/ia`. Guide et démo : [docs/MCP.md](docs/MCP.md). |
 
 Avant de commencer : [REGLES_EQUIPE.md](REGLES_EQUIPE.md) (règles de la nuit), puis
 [CONTRIBUTING.md](CONTRIBUTING.md) (comment coder et tester).

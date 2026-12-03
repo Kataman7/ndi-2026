@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import { AlertBanner } from './components/AlertBanner'
+import { Assistant } from './pages/Assistant'
 import { Checklist } from './pages/Checklist'
 import { Cockpit } from './pages/Cockpit'
 import { HQ } from './pages/HQ'
@@ -16,6 +17,7 @@ const ROUTES = {
   checklist: { label: 'Check-list', page: Checklist },
   vigilance: { label: 'Vigilance', page: Vigilance },
   hq: { label: 'QG', page: HQ },
+  ia: { label: 'IA', page: Assistant },
   'admin/logs': { label: 'Logs', page: Logs },
 } as const
 type Route = keyof typeof ROUTES
