@@ -9,9 +9,10 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from app import admin, middleware
+from app import admin, cockpit, middleware
 from app.deps import Clock
 from app.logs import Logger, LogStore
+from app.simulator import Simulator
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web" / "dist"
 
@@ -29,15 +30,19 @@ def create_app(
     *,
     logger: Logger | None = None,
     clock: Clock = utc_now,
+    sim: Simulator | None = None,
     web_dir: Path = WEB_DIR,
 ) -> FastAPI:
     app = FastAPI(title="NDI 2026 — assistant de l'explorateur", version="0.1.0")
     app.state.log = logger or Logger(LogStore())
     app.state.clock = clock
+    app.state.sim = sim or Simulator()
     app.state.started = time.monotonic()
 
     middleware.install(app)
-    app.include_router(admin.router)
+    # One router per workstream. Keep the SPA catch-all route below last.
+    for module in (admin, cockpit):
+        app.include_router(module.router)
 
     @app.get("/api/health", tags=["meta"])
     def health(request: Request):
