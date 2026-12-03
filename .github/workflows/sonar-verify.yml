@@ -1,0 +1,42 @@
+# TEMPORARY: verifies file classification with the Toyota command line + sonar-project.properties.
+name: Sonar classification check
+on:
+  push:
+    branches: [fix/sonar-tests-classification]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Toyota command line, debug
+        run: |
+          set +e
+          curl -fsSL -o /tmp/ss.zip https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-6.1.0.4477.zip
+          echo "6928d282b22381d37865c725293f8d03613f81104bc2461ed3318fac2f345cdc  /tmp/ss.zip" | sha256sum -c - || exit 1
+          unzip -q /tmp/ss.zip -d /opt
+          K=ndi-2026-khaliha-ala-claude_ndi-2026
+          /opt/sonar-scanner-6.1.0.4477/bin/sonar-scanner -X \
+            -Dsonar.projectKey=$K -Dsonar.organization=ndi-2026-khaliha-ala-claude \
+            -Dsonar.host.url=https://sonarcloud.io -Dsonar.scanner.skipJreProvisioning=true \
+            -Dsonar.sources=. \
+            "-Dsonar.exclusions=**/*.min.js,**/vendor/**,**/dist/**,**/node_modules/**,coverage-artifacts/**,**/dto/**,**/entity/**,**/model/**" \
+            "-Dsonar.coverage.exclusions=**/*.test.*,**/*.spec.*,**/test/**,**/tests/**,coverage-artifacts/**,**/dto/**,**/entity/**,**/model/**" \
+            -Dsonar.python.version=3.11 -Dsonar.branch.name=exp-verify > /tmp/scan.log 2>&1
+          echo "scanner exit=$?"
+          grep -E "Project root configuration|files indexed|indexed twice|path heuristic|EXECUTION" /tmp/scan.log | sed 's/^[0-9:. ]*//'
+          grep -oE "'[^']+' indexed (as test )?with language '[a-z]+'" /tmp/scan.log | sort > /tmp/idx.txt
+          echo "indexed as TEST: $(grep -c 'as test' /tmp/idx.txt)"; grep 'as test' /tmp/idx.txt | cut -d"'" -f2 | sed 's/^/  T /'
+          echo "indexed as MAIN: $(grep -vc 'as test' /tmp/idx.txt)"
+          echo "test-looking files indexed as MAIN:"; grep -v 'as test' /tmp/idx.txt | cut -d"'" -f2 | grep -E '(^|/)tests?/|\.test\.|conftest' | sed 's/^/  M /' || echo "  none"
+          echo "backend/app as MAIN: $(grep -v 'as test' /tmp/idx.txt | grep -c "'backend/app/")"
+          curl -sS -o /dev/null -w "delete exp-verify -> HTTP %{http_code}\n" -u "$SONAR_TOKEN:" -X POST https://sonarcloud.io/api/project_branches/delete --data-urlencode "project=$K" --data-urlencode "branch=exp-verify"
