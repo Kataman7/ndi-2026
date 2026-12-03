@@ -116,6 +116,11 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
 
 Écran partagé : le site sur `#/ia` à gauche, le client MCP (clé opérateur) à droite.
 
+Pour ouvrir : la page montre Sossusvlei à l'heure réelle du Namib. Faire glisser le soleil dans le ciel (ou
+le curseur, ou « Voir 24 h en 20 s ») : dunes, ciel, étoiles et piste changent de couleur d'heure en heure,
+et le texte reste lisible à toute heure (vérifié par les tests). Cliquer un contrôle de la piste (Clé,
+Bouclier, Humain…) : le journal de bord ne montre plus que les demandes arrêtées à ce contrôle.
+
 1. **Utile** — lancer la mission `preparer_sortie` (3 h, à pied) : l'IA enchaîne `find_safe_window` et
    `check_sortie` et répond : prêt ou pas, l'heure de départ conseillée, ce qu'il manque dans le sac.
    Le flux s'allume à gauche.
