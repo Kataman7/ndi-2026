@@ -1,8 +1,10 @@
-# TEMPORARY: compares SonarScanner configurations without uploading anything
-# (sonar.scanner.dumpToFile). Removed once the results are recorded.
+# TEMPORARY: compares SonarScanner configurations as full branch analyses on
+# throw-away SonarCloud branches (exp-a/b/c, deleted at the end; never main).
+# Removed from the repo once the results are recorded.
 name: Sonar config experiment
 on:
-  pull_request:
+  push:
+    branches: [fix/sonar-tests-classification]
 permissions:
   contents: read
 jobs:
@@ -26,18 +28,26 @@ jobs:
           curl -fsSL -o /tmp/ss.zip https://binaries.sonarsource.com/Distribution/sonar-scanner-cli/sonar-scanner-cli-6.1.0.4477.zip
           echo "6928d282b22381d37865c725293f8d03613f81104bc2461ed3318fac2f345cdc  /tmp/ss.zip" | sha256sum -c -
           unzip -q /tmp/ss.zip -d /opt && echo "/opt/sonar-scanner-6.1.0.4477/bin" >> "$GITHUB_PATH"
-      - name: Run the three configurations
+      - name: Run the three configurations as full branch analyses
         run: |
-          common="-Dsonar.organization=ndi-2026-khaliha-ala-claude -Dsonar.projectKey=ndi-2026-khaliha-ala-claude_ndi-2026 -Dsonar.host.url=https://sonarcloud.io -Dsonar.scanner.skipJreProvisioning=true -Dsonar.python.version=3.11"
+          K=ndi-2026-khaliha-ala-claude_ndi-2026
+          common="-Dsonar.organization=ndi-2026-khaliha-ala-claude -Dsonar.projectKey=$K -Dsonar.host.url=https://sonarcloud.io -Dsonar.scanner.skipJreProvisioning=true -Dsonar.python.version=3.11 -Dsonar.qualitygate.wait=true"
+          api() { curl -sS -u "$SONAR_TOKEN:" "https://sonarcloud.io/api/$1"; }
           run() { name=$1; shift
-            sonar-scanner $common -Dsonar.scanner.dumpToFile=/tmp/dump-$name.txt "$@" > /tmp/$name.log 2>&1; echo "exit=$?" >> /tmp/$name.log
-            rm -rf .scannerwork; }
-          run A -Dsonar.sources=. "-Dsonar.exclusions=$TOYOTA_EXCL" "-Dsonar.coverage.exclusions=$TOYOTA_COV_EXCL"
-          run B -Dsonar.sources=. "-Dsonar.exclusions=$TOYOTA_EXCL" "-Dsonar.coverage.exclusions=$TOYOTA_COV_EXCL" \
+            sonar-scanner $common -Dsonar.branch.name=exp-$name "$@" > /tmp/$name.log 2>&1; echo "exit=$?" >> /tmp/$name.log
+            rm -rf .scannerwork
+            echo "===== $name ====="
+            grep -E "files indexed|indexed twice|path heuristic|EXECUTION (SUCCESS|FAILURE)|ERROR|Branch name|exit=" /tmp/$name.log | sed 's/^[0-9:. ]*//'
+            tests=$(api "components/tree?component=$K&branch=exp-$name&qualifiers=UTS&ps=500" | jq -r '.components[].path' | sort)
+            mains=$(api "components/tree?component=$K&branch=exp-$name&qualifiers=FIL&ps=500" | jq -r '.components[].path' | sort)
+            echo "test files (UTS): $(echo "$tests" | grep -c . )"; echo "$tests" | sed 's/^/   T /'
+            echo "test-looking files classified as MAIN:"; echo "$mains" | grep -E '(^|/)tests?/|\.test\.|conftest' | sed 's/^/   M /' || echo "   (none)"
+            echo "main files: $(echo "$mains" | grep -c .) (backend/app: $(echo "$mains" | grep -c '^backend/app/'), frontend/src: $(echo "$mains" | grep -c '^frontend/src/'))"
+            api "measures/component?component=$K&branch=exp-$name&metricKeys=coverage,ncloc" | jq -c '[.component.measures[]|{(.metric):.value}]|add'
+            curl -sS -o /dev/null -w "delete exp-$name -> HTTP %{http_code}\n" -u "$SONAR_TOKEN:" -X POST "https://sonarcloud.io/api/project_branches/delete" --data-urlencode "project=$K" --data-urlencode "branch=exp-$name"
+          }
+          run a -Dsonar.sources=. "-Dsonar.exclusions=$TOYOTA_EXCL" "-Dsonar.coverage.exclusions=$TOYOTA_COV_EXCL"
+          run b -Dsonar.sources=. "-Dsonar.exclusions=$TOYOTA_EXCL" "-Dsonar.coverage.exclusions=$TOYOTA_COV_EXCL" \
                 -Dsonar.tests=. "-Dsonar.test.inclusions=$TESTS"
-          run C -Dsonar.sources=. "-Dsonar.exclusions=$TOYOTA_EXCL,$TESTS" "-Dsonar.coverage.exclusions=$TOYOTA_COV_EXCL" \
+          run c -Dsonar.sources=. "-Dsonar.exclusions=$TOYOTA_EXCL,$TESTS" "-Dsonar.coverage.exclusions=$TOYOTA_COV_EXCL" \
                 -Dsonar.tests=. "-Dsonar.test.inclusions=$TESTS"
-          for n in A B C; do
-            echo "===== $n ====="
-            grep -E "Indexing files|[0-9]+ files indexed|indexed twice|path heuristic|sonar.tests|EXECUTION (SUCCESS|FAILURE)|ERROR|Dumping|ANALYSIS SUCCESSFUL|exit=" /tmp/$n.log | sed 's/^[0-9:. ]*//' | head -15
-          done
