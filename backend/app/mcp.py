@@ -31,7 +31,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_planner, mcp_review
+from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_mock, mcp_planner, mcp_review
 from app.hq import summary as hq_summary
 from app.mcp_actions import ActionError, get_desk
 from app.mcp_activity import Outcome, get_activity
@@ -175,6 +175,18 @@ def _vigilance(request: Request, _args: dict) -> Any:
     }
 
 
+def _mission_status(_request: Request, _args: dict) -> Any:
+    return mcp_mock.mock_mission_status()
+
+
+def _incidents(_request: Request, _args: dict) -> Any:
+    return mcp_mock.mock_incidents()
+
+
+def _incident_evidence(_request: Request, args: dict) -> Any:
+    return mcp_mock.mock_incident_evidence(args["incident_id"])
+
+
 def _safe_window(request: Request, args: dict) -> Any:
     state = request.app.state
     duration = int(args["duration_h"])
@@ -246,6 +258,24 @@ def _search_logs(request: Request, args: dict) -> Any:
 
 
 TOOLS = [
+    Tool(
+        "get_mission_status",
+        "Mission identifier, explorer location and last observation, plus robot battery status.",
+        obj(),
+        _mission_status,
+    ),
+    Tool(
+        "list_incidents",
+        "List current simulated incidents with their robot, summary, and confirmation status.",
+        obj(),
+        _incidents,
+    ),
+    Tool(
+        "get_incident_evidence",
+        "Get receipts and duplicate counts for one incident.",
+        obj({"incident_id": text("Incident identifier", max_length=40)}, ["incident_id"]),
+        _incident_evidence,
+    ),
     Tool(
         "get_cockpit",
         "Current environment (air/ground temperature, wind, sandstorm), position, vitals and robots "
