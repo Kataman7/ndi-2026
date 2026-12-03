@@ -51,7 +51,26 @@
 
 .namib .namib-workspace { position: relative; min-height: 610px; height: calc(100dvh - 68px); max-width: none; margin: 0; padding: 0; isolation: isolate; }
 .namib-map-shell, .namib-map { position: absolute; inset: 0; background: #a88962; }
-.namib-map.leaflet-container { font-family: inherit; }
+.namib-map.leaflet-container { font-family: inherit; contain: paint; }
+.namib-google-map { position: absolute; inset: 0; z-index: 410; visibility: hidden; }
+.namib-google-map.is-ready { visibility: visible; }
+.namib-google-actor { position: relative; display: block; width: 72px; height: 72px; }
+.namib-map-shell.is-google .namib-map { visibility: hidden; }
+.namib-map-shell.is-google .namib-map-legend { bottom: 31px; }
+.namib-google-marker {
+  display: inline-block; padding: 4px 7px; border-radius: 6px; white-space: nowrap;
+  color: var(--ink); background: var(--paper); font: 750 11px/1.25 'Manrope Variable', system-ui, sans-serif;
+  box-shadow: 0 1px 6px #142b24a0;
+}
+.namib-google-destination { background: #145ee8; color: #fff; }
+.namib-google-scout { background: #fae5bb; color: var(--amber); }
+.namib-map-shell.is-picking .namib-map { cursor: crosshair; }
+.namib-pick-hint {
+  position: absolute; z-index: 500; left: 50%; bottom: 42px; transform: translateX(-50%);
+  width: max-content; max-width: calc(100% - 125px); margin: 0; padding: 8px 12px;
+  border-radius: 9px; color: var(--pine); background: var(--paper); font-size: 12px; font-weight: 750;
+  pointer-events: none;
+}
 .namib-satellite { filter: saturate(.77) brightness(.96); }
 .namib-basemaps {
   position: absolute; top: 92px; right: 27px; z-index: 500; display: flex; align-items: center;
@@ -98,6 +117,8 @@
 .namib-map-pin--warning span:first-child { background: #a65600; border-radius: 50%; font: 850 12px/1 system-ui; }
 .namib-map-pin--warning span + span { background: #fce3ad; color: #643600; }
 .namib-map-pin--camp span + span { left: auto; right: 4px; top: 18px; }
+.namib-map-pin--picked span:first-child { background: #145ee8; }
+.namib-map-pin--picked span + span { left: 0; top: 20px; }
 .namib-actor { inset: 0; }
 .namib-actor::before {
   content: ''; position: absolute; z-index: -1; left: 28px; top: 60px;
@@ -156,6 +177,14 @@
 .namib-panel h1 { font-size: clamp(24px, 3vw, 29px); line-height: 1.15; margin: 13px 0 4px; letter-spacing: -.035em; font-weight: 850; }
 .namib-location { color: var(--muted); margin: 0 0 14px; font-size: 12px; }
 .namib-destination { display: grid; gap: 5px; font-size: 12px; font-weight: 790; }
+.namib button.namib-pick-button { min-height: 44px; }
+.namib-pick-button[aria-pressed='true'] { border-color: var(--pine); background: var(--sage); }
+.namib-free-choice { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 12px; font-weight: 750; }
+.namib-robot-commands { margin: 14px 0 0; }
+.namib-robot-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.namib-robot-actions button { min-height: 44px; margin: 0; }
+.namib-radius { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+.namib-radius select { min-height: 44px; padding: 0 10px; background: var(--sage); border: 1px solid var(--line); border-radius: 8px; }
 .namib-select { display: flex; align-items: center; gap: 7px; padding-left: 9px; background: #edf0e8; border-radius: 8px; }
 .namib-select select { flex: 1; width: 100%; padding: 8px 9px 8px 0; background: transparent; border: 0; font-size: 13px; }
 .namib-panel fieldset { min-width: 0; border: 0; padding: 0; margin: 13px 0 0; gap: 0; }
@@ -244,4 +273,20 @@
   .namib-actor-art { transform: scale(.84); transform-origin: bottom center; }
   .namib-actor-label { left: 50px; }
   .namib-map-pin--destination span + span { left: auto; right: 25px; top: 7px; }
+}
+
+.namib-map { z-index: 1; }
+.namib-relief-map:not(.is-ready) { z-index: 0; visibility: visible; pointer-events: none; }
+.namib-relief-map > gmp-map-3d { display: block; width: 100%; height: 100%; }
+.namib-basemaps button:disabled { opacity: .55; }
+.namib-line-sample.is-relief-alternate { background: #a36612; }
+@media (max-width: 700px) {
+  .namib-fleet { top: 61px; }
+}
+
+.namib-relief-tools { top: 144px; }
+.namib-relief-tools button { min-width: 44px; }
+.namib-rotate-right { display: inline-flex; transform: scaleX(-1); }
+@media (max-width: 700px) {
+  .namib-relief-tools { top: 61px; }
 }

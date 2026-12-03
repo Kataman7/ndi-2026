@@ -31,7 +31,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_planner, mcp_review
+from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_mock, mcp_planner, mcp_review
 from app.hq import summary as hq_summary
 from app.mcp_actions import ActionError, get_desk
 from app.mcp_activity import Outcome, get_activity
@@ -68,9 +68,10 @@ class Tool:
     run: Callable[[Request, dict[str, Any]], Any]
     write: bool = False
     untrusted: bool = False
+    output_schema: dict[str, Any] | None = None  # shape of structuredContent, when the tool guarantees one
 
     def describe(self) -> dict[str, Any]:
-        return {
+        described = {
             "name": self.name,
             "description": self.description,
             "inputSchema": self.input_schema,
@@ -80,6 +81,47 @@ class Tool:
                 "openWorldHint": False,
             },
         }
+        if self.output_schema:
+            described["outputSchema"] = self.output_schema
+        return described
+
+
+# ---------- output schemas (what structuredContent always contains) ----------
+
+
+def _out(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": required}
+
+
+WINDOW_OUT = _out(
+    {
+        "found": {"type": "boolean"},
+        "advice": {"type": "string"},
+        "hottest_c": {"type": "number"},
+        "max_storm_risk_pct": {"type": "integer"},
+    },
+    ["found", "advice", "hottest_c", "max_storm_risk_pct"],
+)
+VIGILANCE_OUT = _out(
+    {
+        "status": {"type": "string", "enum": ["ok", "degraded", "critical", "unknown"]},
+        "test_overdue": {"type": "boolean"},
+        "baseline_ms": {"type": "number"},
+        "recent_scores": {"type": "array", "items": {"type": "integer"}},
+        "advice": {"type": "string"},
+    },
+    ["status", "test_overdue", "baseline_ms", "recent_scores", "advice"],
+)
+PROPOSAL_OUT = _out(
+    {
+        "id": {"type": "string"},
+        "tool": {"type": "string"},
+        "summary": {"type": "string"},
+        "status": {"type": "string", "enum": ["en_attente", "validee", "refusee", "retiree", "expiree"]},
+        "expires_at": {"type": "string"},
+    },
+    ["id", "tool", "summary", "status", "expires_at"],
+)
 
 
 # ---------- read tools ----------
@@ -111,6 +153,38 @@ def _tasks(request: Request, _args: dict) -> Any:
 
 def _hq(request: Request, _args: dict) -> Any:
     return hq_summary(request, request.app.state.clock)
+
+
+def _vigilance(request: Request, _args: dict) -> Any:
+    state = request.app.state
+    vig = state.vigilance.state(state.clock())
+    latest = vig.latest
+    return {
+        "status": latest.status if latest else "unknown",
+        "score": latest.score if latest else None,
+        "median_ms": latest.median_ms if latest else None,
+        "baseline_ms": vig.baseline_ms,
+        "test_overdue": vig.overdue,
+        "last_test_at": latest.at if latest else None,
+        "recent_scores": [r.score for r in vig.history[:5]],
+        "advice": (
+            "Ask the explorer to take the 30-second reaction test on the Vigilance page."
+            if vig.overdue
+            else "Compare the score with 100 (as sharp as at the start of the mission)."
+        ),
+    }
+
+
+def _mission_status(_request: Request, _args: dict) -> Any:
+    return mcp_mock.mock_mission_status()
+
+
+def _incidents(_request: Request, _args: dict) -> Any:
+    return mcp_mock.mock_incidents()
+
+
+def _incident_evidence(_request: Request, args: dict) -> Any:
+    return mcp_mock.mock_incident_evidence(args["incident_id"])
 
 
 def _safe_window(request: Request, args: dict) -> Any:
@@ -185,6 +259,24 @@ def _search_logs(request: Request, args: dict) -> Any:
 
 TOOLS = [
     Tool(
+        "get_mission_status",
+        "Mission identifier, explorer location and last observation, plus robot battery status.",
+        obj(),
+        _mission_status,
+    ),
+    Tool(
+        "list_incidents",
+        "List current simulated incidents with their robot, summary, and confirmation status.",
+        obj(),
+        _incidents,
+    ),
+    Tool(
+        "get_incident_evidence",
+        "Get receipts and duplicate counts for one incident.",
+        obj({"incident_id": text("Incident identifier", max_length=40)}, ["incident_id"]),
+        _incident_evidence,
+    ),
+    Tool(
         "get_cockpit",
         "Current environment (air/ground temperature, wind, sandstorm), position, vitals and robots "
         "(QrX16, CH2019) of the explorer. Start here for any question about his situation.",
@@ -217,6 +309,7 @@ TOOLS = [
             ["duration_h"],
         ),
         _safe_window,
+        output_schema=WINDOW_OUT,
     ),
     Tool(
         "check_sortie",
@@ -240,6 +333,14 @@ TOOLS = [
     Tool("list_tasks", "Mission protocols and whether they are due today.", obj(), _tasks),
     Tool("hq_summary", "HQ « Star Command » summary: nominal, attention or danger.", obj(), _hq),
     Tool(
+        "get_vigilance",
+        "Alertness of the explorer from his reaction tests: status, score (100 = as sharp as on day one), "
+        "whether a test is overdue. Use it before suggesting an outing or a demanding task.",
+        obj(),
+        _vigilance,
+        output_schema=VIGILANCE_OUT,
+    ),
+    Tool(
         "raise_alert",
         "PROPOSE an alert for the explorer and the HQ (operator key). Nothing is raised yet: a person must "
         "click « Valider » on the cockpit. Returns the proposal id to follow with action_status.",
@@ -253,6 +354,7 @@ TOOLS = [
         ),
         _raise_alert,
         write=True,
+        output_schema=PROPOSAL_OUT,
     ),
     Tool(
         "action_status",
@@ -261,6 +363,7 @@ TOOLS = [
         obj({"action_id": text("Proposal id, e.g. A-3F9C1B", max_length=16)}, ["action_id"]),
         _action_status,
         write=True,
+        output_schema=PROPOSAL_OUT,
     ),
     Tool(
         "cancel_action",
@@ -268,6 +371,7 @@ TOOLS = [
         obj({"action_id": text("Proposal id, e.g. A-3F9C1B", max_length=16)}, ["action_id"]),
         _cancel,
         write=True,
+        output_schema=PROPOSAL_OUT,
     ),
     Tool(
         "search_logs",
@@ -398,6 +502,7 @@ def dispatch(request: Request, method: str, params: dict[str, Any], caller: Call
 router = APIRouter(tags=["mcp"])
 router.include_router(mcp_activity.router)
 router.include_router(mcp_review.router)
+router.include_router(mcp_review.control)
 
 
 def _rpc_error(code: int, message: str, status: int, id_: Any = None, headers: dict[str, str] | None = None):
@@ -409,13 +514,16 @@ def _gate(request: Request) -> Caller | JSONResponse:
     """HTTP-level checks before reading the JSON-RPC body: the caller, or the refusal to send back."""
     begin = time.perf_counter()
     security = get_security(request)
-    caller = security.authenticate(request.headers.get("authorization"))
+    caller = security.authenticate(request.headers.get("authorization"), request.app.state.clock())
     anonymous = Caller("inconnu")
     if int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
         return _rpc_error(-32600, "request too large", 413)
     if not security.origin_allowed(request.headers.get("origin"), request.headers.get("host")):
         _record(request, "http", anonymous, "origine_bloquee", begin)
         return _rpc_error(-32600, "origin not allowed", 403)
+    if security.paused:
+        _record(request, "http", caller or anonymous, "liaison_coupee", begin)
+        return _rpc_error(-32002, "the AI link was cut by a person on the cockpit", 503, headers={"Retry-After": "60"})
     if caller is None:
         _record(request, "http", anonymous, "non_authentifie", begin)
         challenge = {"WWW-Authenticate": 'Bearer realm="namib-mcp"'}
@@ -466,9 +574,12 @@ def mcp_close() -> Response:
 @router.get("/api/mcp/info")
 def mcp_info(request: Request) -> dict[str, Any]:
     """Public description of the server for the « IA » page: no key, no secret."""
+    security = get_security(request)
     return {
         "endpoint": "/mcp",
-        "mode": get_security(request).mode,
+        "mode": security.mode,
+        "link_active": not security.paused,
+        "jury_keys_active": security.jury_keys_active(request.app.state.clock()),
         "protocol_versions": list(SUPPORTED_VERSIONS),
         "tools": [
             {"name": t.name, "description": t.description, "access": "operateur" if t.write else "lecture"}

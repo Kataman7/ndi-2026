@@ -1,28 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { circle, divIcon, imageOverlay, latLngBounds, map, marker, polyline, tileLayer, type Map, type Marker, type Polyline } from 'leaflet'
-import { camp, canyon, dune, imageryBounds, interpolate, observation, routeProgress, routes, timing, type ActorId, type Coordinate, type RouteId } from './mission'
+import { camp, canyon, dune, imageryBounds, interpolate, observation, routeProgress, routes, timing, type ActorId, type Coordinate, type MissionTrack } from './mission'
 import 'leaflet/dist/leaflet.css'
 import { Icon } from './Icon'
+import { GoogleSatelliteMap } from './GoogleSatelliteMap'
+import { GoogleReliefMap, type GoogleReliefControls } from './GoogleReliefMap'
+import type { GoogleMapControls } from './googleMapsLoader'
 
-const actors: ActorId[] = ['explorer', 'CH2019', 'QrX16']
+import { actorElement, actorNames, actors } from './mapActors'
 const earthUrl = 'https://earth.google.com/web/@-24.50145,15.7995,900a,7500d,35y,0h,0t,0r'
+const googleKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY?.trim()
 
 function actorIcon(id: ActorId) {
-  const root = document.createElement('span')
-  root.className = `namib-actor namib-actor--${id}`
-  const art = document.createElement('span')
-  art.className = 'namib-actor-art'
-  const heading = document.createElement('span')
-  heading.className = 'namib-actor-heading'
-  heading.setAttribute('aria-hidden', 'true')
-  const label = document.createElement('span')
-  label.className = 'namib-actor-label'
-  label.textContent = id === 'explorer' ? 'Explorer' : id
-  root.append(heading, art, label)
-  return divIcon({ className: 'namib-leaflet-marker', html: root, iconSize: [72, 72], iconAnchor: [36, 67] })
+  return divIcon({ className: 'namib-leaflet-marker', html: actorElement(id), iconSize: [72, 72], iconAnchor: [36, 67] })
 }
 
-function placeIcon(label: string, kind: 'place' | 'warning' | 'camp' | 'destination') {
+function placeIcon(label: string, kind: 'place' | 'warning' | 'camp' | 'destination' | 'picked') {
   const root = document.createElement('span')
   root.className = `namib-map-pin namib-map-pin--${kind}`
   const point = document.createElement('span')
@@ -34,17 +27,25 @@ function placeIcon(label: string, kind: 'place' | 'warning' | 'camp' | 'destinat
   return divIcon({ className: 'namib-leaflet-marker', html: root, iconSize: [20, 20], iconAnchor: [10, 10] })
 }
 
-type Props = {
-  route: RouteId
+export type MissionMapProps = {
+  route: MissionTrack
   elapsed: number
   playing: boolean
   canFollow: boolean
   selectedActor: ActorId | null
   alternateVisible: boolean
+  comparisonTrack?: Exclude<MissionTrack, string>
   reported: boolean
   positions: Record<ActorId, Coordinate>
+  destinationPin?: Coordinate
+  picker: 'track' | 'free' | 'rover' | null
+  roverTarget?: Coordinate
+  patrolRadius?: number
+  destinationError: boolean
+  onDestination: (position: Coordinate) => void
   onActor: (id: ActorId) => void
   onObservation: () => void
+  onGuide?: () => void
 }
 
 type RouteLayers = Record<'remaining' | 'remainingCasing' | 'traveled' | 'alternate' | 'alternateCasing', Polyline>
@@ -53,7 +54,7 @@ function prefersReducedMotion() {
   return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 }
 
-export function MissionMap(props: Props) {
+export function MissionMap(props: MissionMapProps) {
   const container = useRef<HTMLDivElement>(null)
   const leaflet = useRef<Map | null>(null)
   const markers = useRef<Partial<Record<ActorId, Marker>>>({})
@@ -63,6 +64,11 @@ export function MissionMap(props: Props) {
   const [following, setFollowing] = useState(false)
   const [basemap, setBasemap] = useState<'satellite' | 'streets'>('satellite')
   const [expanded, setExpanded] = useState(false)
+  const [googleMode, setGoogleMode] = useState<'satellite' | 'relief' | null>(null)
+  const [googleReady, setGoogleReady] = useState(false)
+  const [googleError, setGoogleError] = useState<'satellite' | 'relief' | null>(null)
+  const googleControls = useRef<GoogleMapControls>(null)
+  const reliefControls = useRef<GoogleReliefControls>(null)
 
   const pauseFollow = useCallback(() => {
     cameraMoved.current = true
@@ -100,7 +106,7 @@ export function MissionMap(props: Props) {
     marker(dune, { icon: placeIcon('Elim Dune', 'place'), interactive: false, keyboard: false }).addTo(instance)
 
     for (const id of actors) {
-      const label = id === 'explorer' ? 'Explorer' : id
+      const label = actorNames[id]
       markers.current[id] = marker(current.current.positions[id], { icon: actorIcon(id), title: label, alt: label, zIndexOffset: 400 })
         .addTo(instance)
         .on('click', () => current.current.onActor(id))
@@ -111,6 +117,9 @@ export function MissionMap(props: Props) {
     })
     resize.observe(element)
     instance.on('dragstart dblclick', pauseFollow)
+    instance.on('click', ({ latlng }) => {
+      if (current.current.picker) current.current.onDestination([latlng.lat, latlng.lng])
+    })
     const handleTouch = (event: TouchEvent) => {
       if (event.touches.length > 1) pauseFollow()
     }
@@ -156,6 +165,43 @@ export function MissionMap(props: Props) {
     tiles.addTo(instance)
     return () => { tiles.remove(); if (fallback) fallback.remove() }
   }, [basemap])
+
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance || props.picker !== 'track') return
+    const tracks = polyline(Object.values(routes).map((route) => route.points), {
+      color: '#fffdf3', weight: 3, opacity: 0.85, dashArray: '5 6', interactive: false,
+    }).addTo(instance)
+    return () => { tracks.remove() }
+  }, [props.picker])
+
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance || !props.roverTarget) return
+    const target = marker(props.roverTarget, {
+      icon: placeIcon('Objectif robot', 'picked'), interactive: false, keyboard: false, zIndexOffset: 220,
+    }).addTo(instance)
+    return () => { target.remove() }
+  }, [props.roverTarget])
+
+  const [explorerLat, explorerLng] = props.positions.explorer
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance || !props.patrolRadius) return
+    const area = circle([explorerLat, explorerLng], {
+      radius: props.patrolRadius, color: '#654a91', weight: 3, dashArray: '6 5', fillOpacity: 0.15, interactive: false,
+    }).addTo(instance)
+    return () => { area.remove() }
+  }, [explorerLat, explorerLng, props.patrolRadius])
+
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance || !props.destinationPin) return
+    const pin = marker(props.destinationPin, {
+      icon: placeIcon('Destination', 'picked'), interactive: false, keyboard: false, zIndexOffset: 200,
+    }).addTo(instance)
+    return () => { pin.remove() }
+  }, [props.destinationPin])
 
   useEffect(() => {
     const instance = leaflet.current
@@ -218,13 +264,13 @@ export function MissionMap(props: Props) {
     const paths = lines.current
     if (!paths) return
     const { traveled, remaining } = routeProgress(props.route, props.elapsed)
-    const alternate = props.alternateVisible ? routeProgress('gravel-track', props.elapsed).remaining : []
+    const alternate = props.alternateVisible ? routeProgress('gravel-track', props.elapsed).remaining : props.comparisonTrack?.points ?? []
     paths.remainingCasing.setLatLngs(remaining)
     paths.remaining.setLatLngs(remaining)
     paths.traveled.setLatLngs(traveled)
     paths.alternateCasing.setLatLngs(alternate)
     paths.alternate.setLatLngs(alternate)
-  }, [props.route, props.elapsed, props.alternateVisible])
+  }, [props.route, props.elapsed, props.alternateVisible, props.comparisonTrack])
 
   useEffect(() => {
     const instance = leaflet.current
@@ -243,9 +289,10 @@ export function MissionMap(props: Props) {
     const instance = leaflet.current
     if (!instance || !container.current) return
     const width = container.current.clientWidth
-    const alternate = props.alternateVisible ? routes['gravel-track'].points : []
+    const alternate = props.alternateVisible ? routes['gravel-track'].points : props.comparisonTrack?.points ?? []
     const report = props.reported ? [observation.position] : []
-    const points = [...routes[props.route].points, ...alternate, ...report, ...Object.values(current.current.positions)]
+    const routePoints = typeof props.route === 'string' ? routes[props.route].points : props.route.points
+    const points = [...routePoints, ...alternate, ...report, ...Object.values(current.current.positions)]
     const view = latLngBounds(points)
     instance.fitBounds(view, {
       paddingTopLeft: width > 720 ? [345, 110] : [24, 100],
@@ -253,11 +300,34 @@ export function MissionMap(props: Props) {
       maxZoom: width > 720 ? 14 : 13.5,
       animate: false,
     })
-  }, [props.route, props.alternateVisible, props.reported])
+  }, [props.route, props.alternateVisible, props.reported, props.comparisonTrack])
 
   useEffect(() => {
     if (!cameraMoved.current) frameRoute()
   }, [frameRoute])
+
+  const reliefPicking = Boolean(props.picker && googleMode === 'relief')
+  const remoteVisible = googleReady && !reliefPicking
+
+  function selectGoogle(mode: typeof googleMode) {
+    if (googleMode === mode) return
+    setGoogleMode(mode)
+    setGoogleReady(false)
+    setGoogleError(null)
+    setFollowing(false)
+  }
+
+  function showLocal(layer: typeof basemap) {
+    selectGoogle(null)
+    setGoogleError(null)
+    setBasemap(layer)
+  }
+
+  function googleUnavailable() {
+    setGoogleError(googleMode)
+    setGoogleMode(null)
+    setGoogleReady(false)
+  }
 
   function toggleFollow() {
     if (following) {
@@ -266,32 +336,70 @@ export function MissionMap(props: Props) {
     }
     cameraMoved.current = false
     setFollowing(true)
-    leaflet.current?.panTo(props.positions.explorer, { animate: !prefersReducedMotion() })
+    if (!remoteVisible) leaflet.current?.panTo(props.positions.explorer, { animate: !prefersReducedMotion() })
+  }
+
+  function activeGoogleControls() {
+    return googleMode === 'relief' ? reliefControls.current : googleControls.current
   }
 
   function zoom(inward: boolean) {
     pauseFollow()
-    if (inward) leaflet.current?.zoomIn()
+    if (remoteVisible) activeGoogleControls()?.zoom(inward)
+    else if (inward) leaflet.current?.zoomIn()
     else leaflet.current?.zoomOut()
   }
 
   return (
-    <div className={`namib-map-shell${expanded ? ' is-expanded' : ''}`}>
-      <div ref={container} className="namib-map" role="region" aria-label="Interactive expedition map" />
+    <div id="namib-expedition-map" className={`namib-map-shell${expanded ? ' is-expanded' : ''}${props.picker ? ' is-picking' : ''}${remoteVisible ? ' is-google' : ''}`}>
+      <div ref={container} className="namib-map" role="region" aria-hidden={remoteVisible} aria-label="Interactive expedition map" />
+      {googleMode === 'satellite' && googleKey && <GoogleSatelliteMap {...props} apiKey={googleKey} ref={googleControls}
+        following={following} onManualCamera={pauseFollow} onReady={() => setGoogleReady(true)} onUnavailable={googleUnavailable} />}
+      {googleMode === 'relief' && googleKey && <GoogleReliefMap {...props} apiKey={googleKey} ref={reliefControls} suspended={reliefPicking}
+        onReady={() => setGoogleReady(true)} onUnavailable={googleUnavailable} />}
+      {googleMode && !googleReady && !reliefPicking && <p className="namib-pick-hint" role="status">
+        {googleMode === 'relief' ? 'Chargement du relief 3D…' : 'Loading Google satellite…'}
+      </p>}
+      {googleError && <p className="namib-pick-hint" role="alert">
+        {googleError === 'relief' ? 'Relief 3D indisponible. La carte reste accessible.' : 'Google satellite unavailable. Showing the local map.'}
+      </p>}
+      {props.picker && <p className="namib-pick-hint" lang="fr" role={props.destinationError ? 'alert' : 'status'}>
+        {props.destinationError ? 'Aucun trajet ici. Touchez une piste ou activez l’exploration libre.'
+          : props.picker === 'rover' ? 'Touchez la carte pour choisir l’objectif du robot.'
+            : props.picker === 'free' ? 'Touchez la carte pour choisir un point à explorer.' : 'Touchez une piste pour choisir la destination.'}
+      </p>}
       <div className="namib-basemaps" aria-label="Basemap">
-        <button type="button" aria-pressed={basemap === 'satellite'} onClick={() => setBasemap('satellite')}>Satellite</button>
-        <button type="button" aria-pressed={basemap === 'streets'} onClick={() => setBasemap('streets')}>Streets</button>
-        <a href={earthUrl} target="_blank" rel="noreferrer">Google Earth ↗</a>
+        <button type="button" aria-pressed={(!googleMode || reliefPicking) && basemap === 'satellite'} onClick={() => showLocal('satellite')}>Satellite</button>
+        <button type="button" aria-pressed={(!googleMode || reliefPicking) && basemap === 'streets'} onClick={() => showLocal('streets')}>Streets</button>
+        {googleKey && <>
+          <button type="button" aria-label="Google Satellite" aria-pressed={googleMode === 'satellite'}
+            onClick={() => selectGoogle('satellite')}>Google</button>
+          <button type="button" aria-label="Relief 3D" aria-pressed={googleMode === 'relief' && !reliefPicking} disabled={Boolean(props.picker)}
+            onClick={() => selectGoogle('relief')} lang="fr">Relief 3D</button>
+        </>}
+        <a href={earthUrl} target="_blank" rel="noreferrer" aria-label="Google Earth">Earth ↗</a>
       </div>
+      {googleMode === 'relief' && remoteVisible && <div className="namib-basemaps namib-relief-tools" role="group" aria-label="Caméra 3D" lang="fr">
+        <button type="button" onClick={() => reliefControls.current?.tilt()}>Incliner</button>
+        <button type="button" title="Tourner à gauche" aria-label="Tourner à gauche" onClick={() => reliefControls.current?.rotate(false)}>
+          <Icon name="reset" size={17} />
+        </button>
+        <button type="button" title="Tourner à droite" aria-label="Tourner à droite" onClick={() => reliefControls.current?.rotate(true)}>
+          <span className="namib-rotate-right"><Icon name="reset" size={17} /></span>
+        </button>
+      </div>}
       <div className="namib-map-tools" aria-label="Map controls">
+        {props.onGuide && <button type="button" className="namib-guide-launch" onClick={props.onGuide}
+          aria-label="Ouvrir le guide de terrain" lang="fr"><Icon name="book" size={18} /> Guide</button>}
         <button type="button" title="Zoom in" aria-label="Zoom in" onClick={() => zoom(true)}><Icon name="plus" /></button>
         <button type="button" title="Zoom out" aria-label="Zoom out" onClick={() => zoom(false)}><Icon name="minus" /></button>
         <button type="button" title="Recenter on route" aria-label="Recenter on route" onClick={() => {
           cameraMoved.current = false
           setFollowing(false)
-          frameRoute()
+          if (remoteVisible) activeGoogleControls()?.frame()
+          else frameRoute()
         }}><Icon name="map" /></button>
-        {props.canFollow && (
+        {props.canFollow && (googleMode !== 'relief' || reliefPicking) && (
           <button type="button" title="Follow explorer" aria-label="Follow explorer" aria-pressed={following} onClick={toggleFollow}><Icon name="locate" /></button>
         )}
         <button type="button" className="namib-map-expand" aria-label={expanded ? 'Shrink map' : 'Expand map'} aria-pressed={expanded} onClick={() => setExpanded(!expanded)}>
@@ -301,14 +409,14 @@ export function MissionMap(props: Props) {
       <div className="namib-map-legend" aria-label="Route legend">
         {props.elapsed > 0 && <span><i className="namib-line-sample is-traveled" />Traveled</span>}
         {props.elapsed < timing.arrival && <span><i className="namib-line-sample" />Remaining</span>}
-        {props.alternateVisible && <span><i className="namib-line-sample is-dashed" />Alternate</span>}
+        {(props.alternateVisible || props.comparisonTrack) && <span><i className={`namib-line-sample ${googleMode === 'relief' && remoteVisible ? 'is-relief-alternate' : 'is-dashed'}`} />Alternate</span>}
       </div>
-      <div className="namib-map-credit">
+      {!remoteVisible && <div className="namib-map-credit">
         {basemap === 'satellite' ? <>
           <a href="https://maps.eox.at/" target="_blank" rel="noreferrer">EOxCloudless</a>
           {' by EOX IT Services GmbH · Modified Copernicus Sentinel data 2016–2017, 2025'}
         </> : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>}
-      </div>
+      </div>}
     </div>
   )
 }
