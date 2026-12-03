@@ -2,7 +2,7 @@
 
 Projet de l'équipe pour la **Nuit de l'Info 2026**.
 
-Go API (stdlib only, zero dependencies) + React/Vite front, shipped as **one static binary**
+Go API (stdlib only, zero dependencies) + React-style front (Preact via `preact/compat`, Vite), shipped as **one static binary**
 (the front is embedded) in a `scratch` Docker image.
 
 ## Démarrer
