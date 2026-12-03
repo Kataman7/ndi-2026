@@ -35,6 +35,7 @@ def test_without_key_only_read_tools_are_listed(client):
     tools = rpc(client, "tools/list")["result"]["tools"]
     names = {t["name"] for t in tools}
     assert {"get_cockpit", "find_safe_window", "check_sortie", "hq_summary"} <= names
+    assert {"get_mission_status", "list_incidents", "get_incident_evidence"} <= names
     assert names.isdisjoint({"raise_alert", "confirm_action", "search_logs"})
     for tool in tools:
         assert tool["inputSchema"]["additionalProperties"] is False
@@ -49,6 +50,28 @@ def test_read_tools_return_text_and_structured_content(client):
     assert len(forecast["structuredContent"]["items"]) == 72
     assert len(payload(call(client, "list_tasks"))) == 6
     assert payload(call(client, "hq_summary"))["status"] in {"nominal", "attention", "danger"}
+
+
+def test_namib_tools_return_mission_incidents_and_evidence(client):
+    mission = payload(call(client, "get_mission_status"))
+    assert mission["simulation"] is True
+    assert mission["mission_id"] == "namib-demo"
+    assert "Sesriem" in mission["explorer"]["location"]
+    assert mission["last_observation_at"] == "2026-12-03T14:26:14+02:00"
+    assert mission["robots"][0] == {"id": "CH2019", "battery_percent": 74}
+
+    incidents = payload(call(client, "list_incidents"))
+    assert incidents["simulation"] is True
+    assert incidents["incidents"][0]["id"] == "inc-001"
+    assert incidents["incidents"][0]["status"] == "unconfirmed"
+
+    evidence = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}))
+    assert evidence["simulation"] is True
+    assert evidence["incident_id"] == "inc-001"
+    assert evidence["status"] == "unconfirmed"
+    assert evidence["received_count"] == 2
+    assert evidence["distinct_count"] == 1
+    assert [receipt["id"] for receipt in evidence["receipts"]] == ["rx-001", "rx-002"]
 
 
 def test_find_safe_window_tool(client):
@@ -73,6 +96,8 @@ def test_check_sortie_tool(client):
         ("get_forecast", {"hours": "12"}, "must be an integer"),
         ("get_forecast", {"hours": True}, "must be an integer"),
         ("get_cockpit", {"surprise": 1}, "unknown argument 'surprise'"),
+        ("get_incident_evidence", {}, "missing required argument 'incident_id'"),
+        ("get_incident_evidence", {"incident_id": 42}, "'incident_id' must be a string"),
         ("find_safe_window", {}, "missing required argument 'duration_h'"),
         ("check_sortie", {"duration_h": 2, "mode": "chameau"}, "must be one of pied, robot"),
         ("check_sortie", {"duration_h": 2, "packed": "radio"}, "must be a list"),
@@ -90,6 +115,12 @@ def test_arguments_are_checked_against_the_schema(client, name, arguments, messa
 def test_arguments_must_be_an_object(client):
     res = rpc(client, "tools/call", {"name": "get_cockpit", "arguments": [1, 2]})["result"]
     assert res["isError"] is True
+
+
+def test_unknown_incident_returns_a_tool_error(client):
+    result = call(client, "get_incident_evidence", {"incident_id": "inc-999"})
+    assert result["isError"] is True
+    assert "unknown incident_id" in result["content"][0]["text"]
 
 
 @pytest.mark.parametrize(
