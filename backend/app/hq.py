@@ -8,6 +8,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
+from app import textmode
 from app.checklist import is_due
 from app.deps import Now
 from app.simulator import Position, Vitals
@@ -42,7 +43,7 @@ def summary(request: Request, now: Now) -> HQSummary:
         status = "attention"
     else:
         status = "nominal"
-    return HQSummary(
+    result = HQSummary(
         time=at,
         status=status,
         position=snap.position,
@@ -53,3 +54,18 @@ def summary(request: Request, now: Now) -> HQSummary:
         critical_alerts=critical,
         tasks_due=sum(is_due(t, at) for t in state.checklist.tasks.values()),
     )
+    if textmode.is_terminal(request):
+        return textmode.text(render(result))
+    return result
+
+
+def render(s: HQSummary) -> str:
+    rows = [
+        textmode.row("Statut", s.status.upper()),
+        textmode.row("Position", f"{s.position.lat}, {s.position.lon} ({s.position.distance_to_camp_km} km du camp)"),
+        textmode.row("Pouls / température", f"{s.vitals.heart_rate_bpm} bpm / {s.vitals.body_temp_c} °C"),
+        textmode.row("Vigilance", s.vigilance + (" (test en retard)" if s.vigilance_overdue else "")),
+        textmode.row("Alertes", f"{s.active_alerts} actives dont {s.critical_alerts} critiques"),
+        textmode.row("Tâches à faire", str(s.tasks_due)),
+    ]
+    return "\n".join(["QG STAR COMMAND", textmode.rule("="), *rows]) + "\n"

@@ -30,3 +30,14 @@ def test_degraded_vigilance_needs_attention(client):
 def test_critical_vigilance_is_danger(client):
     client.post("/api/vigilance/tests", json={"reaction_ms": [300], "activity": 0})
     assert client.get("/api/hq/summary").json()["status"] == "danger"
+
+
+def test_text_summary_for_curl(client):
+    client.post("/api/vigilance/tests", json={"reaction_ms": [300]})
+    body = client.get("/api/hq/summary", headers={"User-Agent": "curl/8"}).text
+    assert "QG STAR COMMAND" in body and "NOMINAL" in body
+    assert "en retard" not in body
+
+
+def test_text_summary_flags_an_overdue_test(client):
+    assert "(test en retard)" in client.get("/api/hq/summary?format=text").text

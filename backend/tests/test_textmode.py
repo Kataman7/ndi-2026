@@ -19,7 +19,9 @@ def test_curl_home_is_an_80_column_cockpit(client):
     assert_fits(res.text)
 
 
-@pytest.mark.parametrize("path", ["/api/cockpit", "/api/cockpit/forecast?hours=12", "/api/alerts", "/api/health"])
+@pytest.mark.parametrize(
+    "path", ["/api/cockpit", "/api/cockpit/forecast?hours=12", "/api/alerts", "/api/hq/summary", "/api/health"]
+)
 def test_curl_api_routes_answer_text(client, path):
     res = client.get(path, headers=CURL)
     assert res.status_code == 200
