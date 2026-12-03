@@ -20,6 +20,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import textmode
@@ -122,6 +123,11 @@ class ActivityLog:
                 seal_head=self._head[:12],
             )
 
+    def export(self) -> list[McpEvent]:
+        """Every event still in memory, oldest first, with its seals."""
+        with self._lock:
+            return list(self._events)
+
     def verify(self) -> SealCheck:
         """Recomputes every seal still in memory and checks that each one points to the previous."""
         with self._lock:
@@ -163,6 +169,21 @@ def activity(
 def seal(request: Request) -> SealCheck:
     """Is the activity log intact? (sealed chain of SHA-256, see the module docstring)"""
     return get_activity(request).verify()
+
+
+@router.get("/activity/export")
+def export(request: Request) -> JSONResponse:
+    """The sealed log as a file, for the HQ archive. Anyone can re-check it offline: for each event,
+    sha256 of « prev|id|at|name|caller|outcome|duration_ms|detail » must equal its seal, and each
+    prev must equal the seal of the event before it."""
+    log = get_activity(request)
+    body = {
+        "check": log.verify().model_dump(),
+        "rule": "seal = sha256('|'.join([prev, id, at, name, caller, outcome, duration_ms, detail or '']))",
+        # ``at`` exactly as it was sealed (isoformat), so the file re-checks byte for byte.
+        "events": [{**e.model_dump(mode="json"), "at": e.at.isoformat()} for e in log.export()],
+    }
+    return JSONResponse(body, headers={"Content-Disposition": 'attachment; filename="journal-ia-scelle.json"'})
 
 
 def render(feed: McpActivity) -> str:

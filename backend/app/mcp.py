@@ -68,9 +68,10 @@ class Tool:
     run: Callable[[Request, dict[str, Any]], Any]
     write: bool = False
     untrusted: bool = False
+    output_schema: dict[str, Any] | None = None  # shape of structuredContent, when the tool guarantees one
 
     def describe(self) -> dict[str, Any]:
-        return {
+        described = {
             "name": self.name,
             "description": self.description,
             "inputSchema": self.input_schema,
@@ -80,6 +81,47 @@ class Tool:
                 "openWorldHint": False,
             },
         }
+        if self.output_schema:
+            described["outputSchema"] = self.output_schema
+        return described
+
+
+# ---------- output schemas (what structuredContent always contains) ----------
+
+
+def _out(properties: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": required}
+
+
+WINDOW_OUT = _out(
+    {
+        "found": {"type": "boolean"},
+        "advice": {"type": "string"},
+        "hottest_c": {"type": "number"},
+        "max_storm_risk_pct": {"type": "integer"},
+    },
+    ["found", "advice", "hottest_c", "max_storm_risk_pct"],
+)
+VIGILANCE_OUT = _out(
+    {
+        "status": {"type": "string", "enum": ["ok", "degraded", "critical", "unknown"]},
+        "test_overdue": {"type": "boolean"},
+        "baseline_ms": {"type": "number"},
+        "recent_scores": {"type": "array", "items": {"type": "integer"}},
+        "advice": {"type": "string"},
+    },
+    ["status", "test_overdue", "baseline_ms", "recent_scores", "advice"],
+)
+PROPOSAL_OUT = _out(
+    {
+        "id": {"type": "string"},
+        "tool": {"type": "string"},
+        "summary": {"type": "string"},
+        "status": {"type": "string", "enum": ["en_attente", "validee", "refusee", "retiree", "expiree"]},
+        "expires_at": {"type": "string"},
+    },
+    ["id", "tool", "summary", "status", "expires_at"],
+)
 
 
 # ---------- read tools ----------
@@ -237,6 +279,7 @@ TOOLS = [
             ["duration_h"],
         ),
         _safe_window,
+        output_schema=WINDOW_OUT,
     ),
     Tool(
         "check_sortie",
@@ -265,6 +308,7 @@ TOOLS = [
         "whether a test is overdue. Use it before suggesting an outing or a demanding task.",
         obj(),
         _vigilance,
+        output_schema=VIGILANCE_OUT,
     ),
     Tool(
         "raise_alert",
@@ -280,6 +324,7 @@ TOOLS = [
         ),
         _raise_alert,
         write=True,
+        output_schema=PROPOSAL_OUT,
     ),
     Tool(
         "action_status",
@@ -288,6 +333,7 @@ TOOLS = [
         obj({"action_id": text("Proposal id, e.g. A-3F9C1B", max_length=16)}, ["action_id"]),
         _action_status,
         write=True,
+        output_schema=PROPOSAL_OUT,
     ),
     Tool(
         "cancel_action",
@@ -295,6 +341,7 @@ TOOLS = [
         obj({"action_id": text("Proposal id, e.g. A-3F9C1B", max_length=16)}, ["action_id"]),
         _cancel,
         write=True,
+        output_schema=PROPOSAL_OUT,
     ),
     Tool(
         "search_logs",

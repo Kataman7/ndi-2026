@@ -37,6 +37,7 @@ READER = "lecteur"
 OPERATOR = "operateur"
 ANONYMOUS = "anonyme"
 JURY = "jury"
+REPLAY = "rediffusion"  # the « Rejouer la démo » scenario, started by a person with the cockpit PIN
 JURY_TTL = timedelta(minutes=30)
 MAX_JURY_KEYS = 10
 
@@ -54,7 +55,8 @@ class Caller:
 
     @property
     def can_write(self) -> bool:
-        return self.scope == OPERATOR
+        # The replay may only *propose*, like the operator: a person still validates on the cockpit.
+        return self.scope in {OPERATOR, REPLAY}
 
 
 class RateLimiter:

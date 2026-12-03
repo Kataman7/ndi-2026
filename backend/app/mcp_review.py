@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from app.deps import Log, Now
 from app.mcp_actions import ActionConflict, ActionError, get_desk
 from app.mcp_activity import get_activity
+from app.mcp_demo import get_replay
 from app.mcp_security import ANONYMOUS, get_security
 
 PIN_ENV = "NAMIB_COCKPIT_PIN"
@@ -162,3 +163,17 @@ def revoke_jury_keys(request: Request, now: Now, log: Log, x_cockpit_pin: str | 
     get_activity(request).add(now(), "cle_jury", HUMAN, "annule", detail=f"{count} clé(s) jury révoquée(s)")
     log.info("jury keys revoked", component="mcp", count=count)
     return Revoked(revoked=count)
+
+
+class ReplayState(BaseModel):
+    started: bool
+
+
+@control.post("/demo", status_code=202)
+def replay_demo(request: Request, log: Log, x_cockpit_pin: str | None = Header(default=None)) -> ReplayState:
+    """« Rejouer la démo »: the server replays the jury scenario through the real MCP code."""
+    _human_only(request, x_cockpit_pin)
+    if not get_replay(request.app).start(request.app):
+        raise HTTPException(409, "a replay is already running")
+    log.info("mcp demo replay started", component="mcp")
+    return ReplayState(started=True)
