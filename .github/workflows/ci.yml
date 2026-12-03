@@ -55,6 +55,9 @@ jobs:
           path: frontend/coverage/lcov.info
       - run: npm run build
 
+  # Required check on main: a PR merges only if its SonarCloud Quality Gate is green
+  # (défi TPS). Scope and exclusions mirror the Toyota scan of main; test files
+  # are classified by sonar-project.properties, shared with that scan.
   sonar-pr:
     name: SonarCloud PR Gate
     if: github.event_name == 'pull_request' && github.base_ref == 'main'
@@ -87,8 +90,8 @@ jobs:
             -Dsonar.organization=ndi-2026-khaliha-ala-claude
             -Dsonar.projectKey=ndi-2026-khaliha-ala-claude_ndi-2026
             -Dsonar.sources=.
-            -Dsonar.tests=backend/tests,frontend/src
-            -Dsonar.test.inclusions=backend/tests/**/*,frontend/src/test/**/*,frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx
+            -Dsonar.exclusions=**/*.min.js,**/vendor/**,**/dist/**,**/node_modules/**,coverage-artifacts/**,**/dto/**,**/entity/**,**/model/**
+            -Dsonar.coverage.exclusions=**/*.test.*,**/*.spec.*,**/test/**,**/tests/**,coverage-artifacts/**,**/dto/**,**/entity/**,**/model/**
             -Dsonar.python.version=3.12
             -Dsonar.python.coverage.reportPaths=${{ runner.temp }}/sonar-reports/coverage-backend/coverage.xml
             -Dsonar.javascript.lcov.reportPaths=${{ runner.temp }}/sonar-reports/coverage-frontend/lcov.info
@@ -115,39 +118,3 @@ jobs:
           done
           docker exec app python -m app healthcheck
           docker rm -f app
-
-  # Required check on main: a PR merges only if its SonarCloud Quality Gate is green
-  # (défi TPS). Same scan parameters as the Toyota pipeline, plus our coverage reports.
-  sonar-pr-gate:
-    name: SonarCloud PR Gate
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    needs: [backend, frontend]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # new-code detection needs the history
-      - uses: actions/download-artifact@v4
-        with:
-          name: coverage-backend
-          path: backend
-      - uses: actions/download-artifact@v4
-        with:
-          name: coverage-frontend
-          path: frontend/coverage
-      - name: SonarCloud scan + wait for the Quality Gate
-        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        with:
-          args: >
-            -Dsonar.organization=ndi-2026-khaliha-ala-claude
-            -Dsonar.projectKey=ndi-2026-khaliha-ala-claude_ndi-2026
-            -Dsonar.sources=.
-            -Dsonar.exclusions=**/*.min.js,**/vendor/**,**/dist/**,**/node_modules/**,coverage-artifacts/**,**/dto/**,**/entity/**,**/model/**
-            -Dsonar.coverage.exclusions=**/*.test.*,**/*.spec.*,**/test/**,**/tests/**,coverage-artifacts/**,**/dto/**,**/entity/**,**/model/**
-            -Dsonar.python.coverage.reportPaths=backend/coverage.xml
-            -Dsonar.javascript.lcov.reportPaths=frontend/coverage/lcov.info
-            -Dsonar.python.version=3.12
-            -Dsonar.qualitygate.wait=true
-            -Dsonar.qualitygate.timeout=300
