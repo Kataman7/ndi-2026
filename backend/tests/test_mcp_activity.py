@@ -19,6 +19,7 @@ def test_feed_is_newest_first_with_stats():
     feed = log.snapshot()
     assert [e.name for e in feed.events] == ["tool3", "tool2", "tool1"]
     assert (feed.total_calls, feed.refusals, feed.injections_neutralised) == (4, 1, 1)
+    assert feed.by_outcome == {"ok": 2, "refuse": 1, "injection_neutralisee": 1}
     assert [e.name for e in log.snapshot(after=3).events] == ["tool3"]
     assert len(log.snapshot(limit=1).events) == 1
 

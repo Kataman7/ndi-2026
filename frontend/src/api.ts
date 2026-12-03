@@ -110,6 +110,7 @@ export type McpOutcome =
   | 'non_authentifie'
   | 'origine_bloquee'
   | 'trop_de_requetes'
+  | 'liaison_coupee'
 export type McpEvent = {
   id: number
   at: string
@@ -125,7 +126,11 @@ export type McpActivity = {
   refusals: number
   injections_neutralised: number
   by_tool: Record<string, number>
+  by_outcome: Partial<Record<McpOutcome, number>>
+  seal_head: string
 }
+export type McpSeal = { intact: boolean; checked: number; head: string; broken_at: number | null }
+export type JuryKey = { key: string; expires_at: string }
 export type McpActionStatus = 'en_attente' | 'validee' | 'refusee' | 'retiree' | 'expiree'
 export type McpAction = {
   id: string
@@ -142,6 +147,8 @@ export type McpActions = { pin_required: boolean; actions: McpAction[] }
 export type McpInfo = {
   endpoint: string
   mode: 'dev' | 'securise'
+  link_active: boolean
+  jury_keys_active: number
   protocol_versions: string[]
   tools: { name: string; description: string; access: 'lecture' | 'operateur' }[]
   prompts: string[]
@@ -198,6 +205,19 @@ export const api = {
       body: JSON.stringify({ decision }),
       headers: pin ? { 'X-Cockpit-Pin': pin } : {},
     }),
+  mcpSeal: () => req<McpSeal>('/api/mcp/activity/seal'),
+  setMcpLink: (active: boolean, pin: string) =>
+    req<{ link_active: boolean }>('/api/mcp/control/link', {
+      method: 'POST',
+      body: JSON.stringify({ active }),
+      headers: { 'X-Cockpit-Pin': pin },
+    }),
+  createJuryKey: (pin: string) =>
+    req<JuryKey>('/api/mcp/control/jury-keys', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
+  replayDemo: (pin: string) =>
+    req<{ started: boolean }>('/api/mcp/control/demo', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
+  revokeJuryKeys: (pin: string) =>
+    req<{ revoked: number }>('/api/mcp/control/jury-keys', { method: 'DELETE', headers: { 'X-Cockpit-Pin': pin } }),
   // Jury demo: a "hacked" robot publishes an alert that tries to give orders to the assistant.
   simulateHackedRobot: () =>
     post<Alert>('/api/alerts', {

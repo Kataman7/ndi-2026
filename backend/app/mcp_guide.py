@@ -39,8 +39,8 @@ Les données (capteurs, robots QrX16 et CH2019, météo) sont simulées pour la 
 5. **En cas de danger** (alerte critique, tempête, coup de chaleur) : le dire en premier, puis la conduite à tenir.
 
 ## Outils
-- Lire : `get_cockpit`, `get_forecast`, `list_alerts`, `list_tasks`, `hq_summary`, `check_sortie`,
-  `find_safe_window`.
+- Lire : `get_cockpit`, `get_forecast`, `list_alerts`, `list_tasks`, `hq_summary`, `get_vigilance`,
+  `check_sortie`, `find_safe_window`.
 - Proposer (clé opérateur) : `raise_alert`, suivre avec `action_status`, retirer avec `cancel_action`.
   Diagnostiquer : `search_logs`.
 """
@@ -53,7 +53,7 @@ PROMPTS: dict[str, dict[str, Any]] = {
             "Fais le briefing du matin de l'explorateur, en français, en moins de 120 mots.\n"
             "1. `hq_summary` puis `list_alerts` : commence par tout danger actif.\n"
             "2. `get_cockpit` : température air/sol, vent, hydratation, batteries des robots.\n"
-            "3. `list_tasks` : les protocoles à faire aujourd'hui.\n"
+            "3. `list_tasks` : les protocoles à faire aujourd'hui, et `get_vigilance` : sa vigilance.\n"
             "4. `find_safe_window` avec duration_h=3 : le meilleur créneau de sortie.\n"
             "Termine par une seule phrase : la priorité du jour."
         ),

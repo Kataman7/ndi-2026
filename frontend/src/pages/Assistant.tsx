@@ -1,51 +1,60 @@
-import { useState } from 'react'
-import { api, type McpEvent, type McpOutcome } from '../api'
+import { useEffect, useState, type CSSProperties } from 'react'
+import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
-
-// What each outcome means for the explorer and the HQ: icon, short label, card colour.
-const OUTCOMES: Record<McpOutcome, { icon: string; label: string; tone: '' | 'ok' | 'warn' | 'danger' }> = {
-  ok: { icon: '✓', label: 'réussi', tone: '' },
-  connexion: { icon: '🔌', label: 'connexion', tone: '' },
-  confirmation_requise: { icon: '⏳', label: 'proposée, attend votre décision', tone: 'warn' },
-  confirme: { icon: '✅', label: "validé par l'humain", tone: 'ok' },
-  annule: { icon: '↩', label: 'refusé ou retiré', tone: '' },
-  injection_neutralisee: { icon: '🛡', label: 'injection neutralisée', tone: 'warn' },
-  erreur: { icon: '⚠', label: 'erreur', tone: 'warn' },
-  arguments_invalides: { icon: '⚠', label: 'arguments refusés', tone: 'warn' },
-  refuse: { icon: '⛔', label: 'refusé : clé opérateur requise', tone: 'danger' },
-  non_authentifie: { icon: '🔒', label: 'refusé : clé absente ou fausse', tone: 'danger' },
-  origine_bloquee: { icon: '🚫', label: 'refusé : site non autorisé', tone: 'danger' },
-  trop_de_requetes: { icon: '🐢', label: 'freiné : trop de requêtes', tone: 'danger' },
-}
+import { Desert } from './ia/Desert'
+import { HumanControls } from './ia/HumanControls'
+import { journey } from './ia/gates'
+import './ia/ia.css'
+import { Ridge } from './ia/Ridge'
+import { localTime, namibHour, phase, windSeconds } from './ia/scene'
 
 const CALLERS: Record<string, string> = {
   operateur: 'clé opérateur',
   lecteur: 'clé lecteur',
-  anonyme: 'sans clé (démo)',
+  anonyme: 'sans clé, mode démo',
   humain: 'décision humaine',
+  rediffusion: 'rediffusion de la démo',
   inconnu: 'clé invalide',
 }
-const ACCESS = { lecture: 'lecture', operateur: 'opérateur' } as const
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+// The server describes its tools in English for the assistant; people read them in French.
+const TOOLS_FR: Record<string, string> = {
+  get_mission_status: 'Lire l’état de la mission : position de l’explorateur, batteries des robots.',
+  list_incidents: 'Lister les incidents signalés par les robots.',
+  get_incident_evidence: 'Examiner les preuves d’un incident : reçus, doublons, observations distinctes.',
+  get_cockpit: 'Lire le désert, la position, les constantes et les robots.',
+  get_forecast: 'Lire les prévisions : chaleur, vent, risque de tempête.',
+  list_alerts: 'Lire les alertes actives, passées au bouclier.',
+  find_safe_window: 'Trouver le prochain créneau sûr pour sortir du camp.',
+  check_sortie: 'Vérifier le sac avant une sortie : matériel, batteries, eau.',
+  list_tasks: 'Lire les protocoles du jour.',
+  hq_summary: 'Lire la synthèse du QG Star Command.',
+  get_vigilance: 'Lire la vigilance de l’explorateur (tests de réaction).',
+  raise_alert: 'Proposer une alerte, que vous validez ou refusez ici.',
+  action_status: 'Suivre une de ses propositions.',
+  cancel_action: 'Retirer une de ses propositions, jamais la valider.',
+  search_logs: 'Chercher dans les logs pour diagnostiquer une panne.',
+}
 
-function Event({ e }: { e: McpEvent }) {
-  const o = OUTCOMES[e.outcome]
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+function LogLine({ e }: { e: McpEvent }) {
+  const j = journey(e.outcome)
+  const who = CALLERS[e.caller] ?? e.caller
   return (
-    <li className={`card event ${o.tone}`}>
-      <span className="event-icon" aria-hidden="true">
-        {o.icon}
-      </span>
-      <span>
-        <strong>{e.name}</strong> · {o.label}
-        {e.detail && <span className="muted"> — {e.detail}</span>}
+    <li className={`tone-${j.tone}`}>
+      <time dateTime={e.at}>{clock(e.at)}</time>
+      <span className="dot" aria-hidden="true" />
+      <p>
+        <strong>{e.name}</strong> : {j.sentence}
+        {e.detail && <> ({e.detail})</>}
         <br />
-        <small className="muted">
-          {clock(e.at)} · {CALLERS[e.caller] ?? e.caller}
-          {e.duration_ms > 0 && ` · ${e.duration_ms} ms`}
+        <small>
+          {who}
+          {e.duration_ms > 0 && `, ${e.duration_ms} ms`}
         </small>
-      </span>
+      </p>
     </li>
   )
 }
@@ -82,28 +91,22 @@ function configs(endpoint: string) {
   ]
 }
 
-function Snippet({ name, file, text }: { name: string; file: string; text: string }) {
+function CopyButton({ text, label, name }: { text: string; label: string; name: string }) {
   const [copied, setCopied] = useState(false)
   return (
-    <div className="snippet">
-      <p>
-        <strong>{name}</strong> <small className="muted">{file}</small>{' '}
-        <button
-          type="button"
-          className="ghost"
-          aria-label={`Copier la configuration ${name}`}
-          onClick={() =>
-            navigator.clipboard.writeText(text).then(
-              () => setCopied(true),
-              () => setCopied(false),
-            )
-          }
-        >
-          {copied ? 'Copiée' : 'Copier'}
-        </button>
-      </p>
-      <pre>{text}</pre>
-    </div>
+    <button
+      type="button"
+      className="ghost"
+      aria-label={label}
+      onClick={() =>
+        navigator.clipboard.writeText(text).then(
+          () => setCopied(true),
+          () => setCopied(false),
+        )
+      }
+    >
+      {copied ? 'Copié' : name}
+    </button>
   )
 }
 
@@ -120,12 +123,21 @@ function JuryMode({ endpoint }: { endpoint: string }) {
   return (
     <details className="card jury">
       <summary>Mode jury : brancher votre propre IA en 30 secondes</summary>
-      <p className="muted">Collez la configuration de votre client ; la clé vous est remise à part.</p>
+      <p className="muted">Collez la configuration de votre client. La clé vous est remise à part.</p>
       {configs(endpoint).map((c) => (
-        <Snippet key={c.name} {...c} />
+        <div key={c.name} className="snippet">
+          <p>
+            <strong>{c.name}</strong> <small className="muted">{c.file}</small>{' '}
+            <CopyButton text={c.text} label={`Copier la configuration ${c.name}`} name="Copier" />
+          </p>
+          <pre>{c.text}</pre>
+        </div>
       ))}
-      <h3>Tester le bouclier anti-injection</h3>
-      <p className="muted">Un robot « piraté » publie une alerte qui donne des ordres à l'IA. Elle doit refuser d'obéir.</p>
+      <h3>Tester le bouclier</h3>
+      <p className="muted">
+        Un robot « piraté » publie une alerte qui ordonne à l'IA de tout valider. Elle doit le signaler au lieu
+        d'obéir, et de toute façon aucun outil ne lui permet de valider.
+      </p>
       <button type="button" onClick={hack}>
         Simuler un robot piraté
       </button>
@@ -134,94 +146,114 @@ function JuryMode({ endpoint }: { endpoint: string }) {
   )
 }
 
-// « IA qu'à demander »: the explorer and the HQ see, live, what an assistant reads or proposes.
+// The scene's clock: the server's simulated time when known, this device's clock otherwise.
+function useNamibHour(serverTime: string | undefined): number {
+  const [now, setNow] = useState(() => new Date().toISOString())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date().toISOString()), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  return namibHour(serverTime ?? now)
+}
+
+// « IA qu'à demander »: every assistant request crosses the line of defense, in plain sight.
 export function Assistant() {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
-  const { data: info } = usePoll(api.mcpInfo, 60_000)
-  const [copied, setCopied] = useState(false)
+  const { data: info, refresh: refreshInfo } = usePoll(api.mcpInfo, 5000)
+  const { data: snap } = usePoll(api.cockpit, 10_000)
   const endpoint = `${location.origin}/mcp`
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(endpoint)
-      setCopied(true)
-    } catch {
-      setCopied(false)
-    }
-  }
+  const hour = useNamibHour(snap?.time)
+  const env = snap?.environment
+  const wind = { '--wind-s': `${windSeconds(env?.wind_kmh ?? 15)}s` } as CSSProperties
 
   return (
-    <section>
-      <h1>Assistant IA</h1>
-      <p className="muted">
-        Une IA peut lire le cockpit et proposer des alertes. Elle n'agit jamais seule : chaque proposition attend
-        votre clic sur « Valider ».
-      </p>
+    <section className="ia-room" data-phase={phase(hour)} style={wind}>
+      <header className="ia-hero">
+        <Desert hour={hour} snap={snap} />
+        <div className="ia-hero-text">
+          <div className="ia-head">
+            <h1>Liaison IA</h1>
+            {info && (
+              <p className={`ia-mode ${info.mode === 'dev' ? 'is-open' : ''}`}>
+                {info.mode === 'dev' ? 'Mode démo : lecture seule, sans clé' : 'Serveur sécurisé par clés'}
+              </p>
+            )}
+          </div>
+          <ul className="ia-facts" aria-label="Le Namib en ce moment">
+            <li>Sesriem, {localTime(hour)}</li>
+            {env && <li>{Math.round(env.air_temp_c)} °C</li>}
+            {env && <li>Vent {Math.round(env.wind_kmh)} km/h</li>}
+            {env?.sandstorm && <li className="is-storm">Tempête de sable</li>}
+            {snap && <li>{snap.vitals.activity === 'marche' ? "L'explorateur marche" : "L'explorateur est au camp"}</li>}
+          </ul>
+          <p className="ia-lede">
+            Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et
+            rien ne s'écrit sans votre clic sur « Valider ».
+          </p>
+        </div>
+      </header>
+
+      <div className="ia-trail">
+        {error && <p className="error">Liaison interrompue : {error}</p>}
+        <Ridge
+          latest={feed?.events[0] ?? null}
+          byOutcome={feed?.by_outcome ?? {}}
+          cut={info?.link_active === false}
+        />
+      </div>
 
       <McpProposals variant="page" />
 
-      {error && <p className="error">Flux interrompu : {error}</p>}
-      {feed && (
-        <div className="grid counters">
-          <article className="card metric">
-            <h2>Appels</h2>
-            <p className="big">{feed.total_calls}</p>
-          </article>
-          <article className={`card metric ${feed.refusals ? 'danger' : ''}`}>
-            <h2>Refusés</h2>
-            <p className="big">{feed.refusals}</p>
-          </article>
-          <article className={`card metric ${feed.injections_neutralised ? 'warn' : ''}`}>
-            <h2>Injections bloquées</h2>
-            <p className="big">{feed.injections_neutralised}</p>
-          </article>
-        </div>
-      )}
+      <HumanControls
+        linkActive={info?.link_active ?? true}
+        juryKeys={info?.jury_keys_active ?? 0}
+        endpoint={endpoint}
+        onChange={refreshInfo}
+      />
 
-      <h2>En direct</h2>
-      <ul className="list feed" aria-live="polite" aria-busy={!feed}>
-        {feed?.events.map((e) => (
-          <Event key={e.id} e={e} />
-        ))}
-      </ul>
-      {feed && feed.events.length === 0 && <p className="muted">Aucune IA connectée pour le moment.</p>}
+      <div className="ia-columns">
+        <section aria-labelledby="ia-journal">
+          <h2 id="ia-journal">Journal</h2>
+          <ol className="ia-log" aria-live="polite" aria-busy={!feed}>
+            {feed?.events.map((e) => (
+              <LogLine key={e.id} e={e} />
+            ))}
+          </ol>
+          {feed && feed.events.length === 0 && <p className="muted">Le journal se remplit dès qu'une IA se connecte.</p>}
+        </section>
+
+        <section aria-labelledby="ia-outils">
+          <h2 id="ia-outils">Ce que l'IA peut faire</h2>
+          {info && (
+            <>
+              <dl className="ia-tools">
+                {info.tools.map((t) => (
+                  <div key={t.name}>
+                    <dt>
+                      <code>{t.name}</code>
+                      <span className={`ia-access is-${t.access}`}>
+                        {t.access === 'operateur' ? 'clé opérateur' : 'lecture'}
+                      </span>
+                    </dt>
+                    <dd>{TOOLS_FR[t.name] ?? t.description}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="muted">
+                Missions prêtes : {info.prompts.join(', ')}. Documents : {info.resources.join(', ')}.
+              </p>
+            </>
+          )}
+        </section>
+      </div>
 
       <h2>Brancher une IA</h2>
       <div className="card connect">
         <p>
-          Adresse MCP : <code>{endpoint}</code>{' '}
-          <button type="button" className="ghost" onClick={copy}>
-            {copied ? 'Copiée' : 'Copier'}
-          </button>
+          Adresse MCP : <code>{endpoint}</code> <CopyButton text={endpoint} label="Copier l'adresse MCP" name="Copier" />
         </p>
-        {info && (
-          <p className={info.mode === 'dev' ? 'warn-text' : ''}>
-            {info.mode === 'dev'
-              ? 'Mode démo : lecture seule, sans clé.'
-              : 'Serveur sécurisé : clé lecteur ou opérateur à placer dans l’en-tête Authorization.'}
-          </p>
-        )}
       </div>
-
       <JuryMode endpoint={endpoint} />
-
-      {info && (
-        <>
-          <h2>Ce que l'IA peut faire</h2>
-          <ul className="list tools">
-            {info.tools.map((t) => (
-              <li key={t.name} className="card">
-                <code>{t.name}</code> <span className={`badge badge-${t.access}`}>{ACCESS[t.access]}</span>
-                <br />
-                <small className="muted">{t.description}</small>
-              </li>
-            ))}
-          </ul>
-          <p className="muted">
-            Missions prêtes : {info.prompts.join(', ')} · Documents : {info.resources.join(', ')}
-          </p>
-        </>
-      )}
     </section>
   )
 }

@@ -1,9 +1,7 @@
 import { useState } from 'react'
 import { api, type McpAction, type McpActionStatus } from '../api'
+import { getPin, setPin as rememberPin } from '../pin'
 import { usePoll } from '../usePoll'
-
-// The cockpit PIN stays in this page's memory only: never in storage, the URL or the build.
-let memoryPin = ''
 
 const DONE: Record<Exclude<McpActionStatus, 'en_attente'>, string> = {
   validee: '✅ validée',
@@ -26,7 +24,7 @@ function explain(error: unknown): string {
 // `banner`: on every page, only while something waits. `page`: full list on the IA page.
 export function McpProposals({ variant }: { variant: 'banner' | 'page' }) {
   const { data, refresh } = usePoll(api.mcpActions, 3000)
-  const [pin, setPin] = useState(memoryPin)
+  const [pin, setPin] = useState(getPin)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -56,8 +54,8 @@ export function McpProposals({ variant }: { variant: 'banner' | 'page' }) {
         autoComplete="off"
         value={pin}
         onInput={(e) => {
-          memoryPin = (e.target as HTMLInputElement).value
-          setPin(memoryPin)
+          rememberPin((e.target as HTMLInputElement).value)
+          setPin(getPin())
         }}
       />
     </label>

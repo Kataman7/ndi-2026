@@ -80,6 +80,7 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | `check_sortie` | lecteur | prêt à partir ? matériel manquant, batteries, eau, poids |
 | `list_tasks` | lecteur | protocoles du jour |
 | `hq_summary` | lecteur | synthèse QG Star Command |
+| `get_vigilance` | lecteur | vigilance de l'explorateur : statut, score, test de réaction en retard |
 | `raise_alert` | opérateur | **propose** une alerte : elle attend un clic humain sur le cockpit, rien n'est encore levé |
 | `action_status` | opérateur | suit une proposition : en attente, validée (avec le n° d'alerte), refusée, retirée, expirée |
 | `cancel_action` | opérateur | retire une de ses propositions tant qu'elle attend (jamais la valider) |
@@ -101,7 +102,9 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | Vérification des arguments | types, bornes, valeurs permises, champs inconnus refusés avant d'exécuter | `mcp_schema.py` |
 | Validation humaine sur le cockpit | aucune écriture sans clic « Valider » d'une personne ; routes hors MCP, PIN distinct des clés MCP obligatoire, autre site refusé, décision définitive, expiration 10 min | `mcp_actions.py`, `mcp_review.py` |
 | Bouclier anti-injection | texte écrit par d'autres (alertes, logs) nettoyé ; phrases qui donnent des ordres à l'IA signalées | `mcp_guard.py` |
-| Journal d'activité | tout se voit, sans secret (ni clé, ni argument, ni réponse brute) | `mcp_activity.py` |
+| Journal d'activité scellé | tout se voit, sans secret ; chaque ligne porte le SHA-256 de la précédente, une ligne modifiée ou retirée casse la chaîne (`GET /api/mcp/activity/seal`) | `mcp_activity.py` |
+| Interrupteur « Couper la liaison IA » | en un clic (PIN cockpit), toute demande d'IA reçoit `503` jusqu'à ce qu'une personne rétablisse la liaison | `mcp_security.py`, `mcp_review.py` |
+| Clés jury temporaires | lecture seule, 30 min, révocables, 10 au maximum ; le serveur ne garde que leur empreinte | `mcp_security.py`, `mcp_review.py` |
 
 Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'explorateur le fait, depuis le cockpit.
 
@@ -121,7 +124,10 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
    et l'IA le constate avec `action_status`.
 4. **Refus** — avec la clé lecteur dans Inspector, appeler `raise_alert` : refusé, ⛔ dans le flux, aucune
    alerte créée.
-5. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
+5. **Contrôle humain** — dans « Contrôle humain », créer une **clé jury** et la donner à un juré : il branche
+   sa propre IA (lecture seule, 30 min). Puis **Couper la liaison IA** : une barrière se pose sur la piste et
+   toutes les IA reçoivent un refus. Rétablir. Le journal reste « scellé, aucun événement modifié ».
+6. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
 
 ## 6. Tests
 
