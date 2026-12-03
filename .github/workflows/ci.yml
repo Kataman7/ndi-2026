@@ -17,28 +17,6 @@ jobs:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: backend/go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - run: go vet ./...
-      - name: Tests + coverage
-        run: |
-          go test -race -coverprofile=coverage.out ./...
-          go tool cover -func=coverage.out | tail -1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: coverage
-          path: backend/coverage.out
-
-  backend-py:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -82,7 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t ndi-2026 .
-      - name: Image size (défi dRAMe)
+      - name: Image size
         run: |
           SIZE=$(docker image inspect ndi-2026 --format '{{.Size}}')
           echo "### Docker image size: $((SIZE/1024)) KiB" >> "$GITHUB_STEP_SUMMARY"
@@ -90,10 +68,9 @@ jobs:
       - name: Smoke test (offline)
         run: |
           docker run -d --network none --name app ndi-2026
-          sleep 2
-          docker exec app /app healthcheck && echo "healthy"
+          for i in $(seq 1 15); do
+            docker exec app python -m app healthcheck && echo "healthy" && break
+            sleep 1
+          done
+          docker exec app python -m app healthcheck
           docker rm -f app
-
-  # ---- Défi « Développez façon TPS » (Toyota) ----
-  # Paste the ~3 lines given on the défi page once the night starts
-  # (their pipeline scans quality / security / dependencies on push to main).

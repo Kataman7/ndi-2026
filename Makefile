@@ -1,42 +1,50 @@
-.PHONY: dev api web build test cover lint docker size run clean
+.PHONY: setup dev api web build test cover lint fmt docker size run clean
 
-# Run API (:8080) and Vite dev server (:5173, proxies /api and /mcp) together
+PY := backend/.venv/bin/python
+
+# One-time: Python venv with dev tools + front dependencies
+setup:
+	python3 -m venv backend/.venv
+	$(PY) -m pip install -q -r backend/requirements-dev.txt
+	cd frontend && npm ci
+
+# API (:8080, auto-reload) + Vite dev server (:5173, proxies /api and /mcp) together
 dev:
 	@$(MAKE) -j2 api web
 
 api:
-	cd backend && go run .
+	cd backend && .venv/bin/uvicorn app.main:create_app --factory --reload --port 8080
 
 web:
 	cd frontend && npm run dev
 
-# Production build: one static binary with the frontend embedded
+# Production build: front built into backend/web/dist, served by FastAPI
 build:
 	cd frontend && npm ci && npm run build
-	cd backend && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ../bin/app .
-	@ls -lh bin/app
 
 run: build
-	./bin/app
+	cd backend && .venv/bin/python -m app
 
+# Same commands as CI and the Toyota pipeline (pytest-cov -> Cobertura, Vitest -> LCOV)
 test:
-	cd backend && go vet ./... && go test -race -coverprofile=coverage.out ./...
-	cd backend && go tool cover -func=coverage.out | tail -1
+	cd backend && .venv/bin/pytest --cov --cov-report=term --cov-report=xml:coverage.xml
+	cd frontend && npm run coverage
 
-cover: test
-	cd backend && go tool cover -html=coverage.out -o coverage.html
+cover:
+	cd backend && .venv/bin/pytest --cov --cov-report=html && echo "open backend/htmlcov/index.html"
 
 lint:
-	cd backend && test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
+	cd backend && .venv/bin/ruff check . && .venv/bin/ruff format --check .
 	cd frontend && npm run lint
+
+fmt:
+	cd backend && .venv/bin/ruff format . && .venv/bin/ruff check --fix .
 
 docker:
 	docker build -t ndi-2026 .
 
 size: docker
 	@docker image inspect ndi-2026 --format 'Image size: {{.Size}} bytes'
-	@docker image ls ndi-2026
 
 clean:
-	rm -rf bin backend/coverage.* frontend/node_modules
-	find backend/web/dist -mindepth 1 ! -name .gitkeep -delete
+	rm -rf backend/.venv backend/htmlcov backend/.coverage backend/coverage.xml backend/web/dist frontend/node_modules frontend/coverage

@@ -1,6 +1,12 @@
 **/node_modules
 **/.git
-backend/web/dist/*
-!backend/web/dist/.gitkeep
-**/coverage.out
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/coverage
+backend/tests
+backend/web/dist
+**/.coverage
+**/coverage.xml
 *.md
