@@ -12,12 +12,14 @@ from app.mcp_security import McpSecurity
 from tests.mcp_helpers import call, payload, rpc
 
 OPERATOR_KEY = secrets.token_hex(16)
+COCKPIT_PIN = "independent-test-cockpit-pin"
 STORM = {"message": "Tempête de sable dans 2 h", "severity": "critical", "kind": "sandstorm"}
 
 
 @pytest.fixture
 def operator(app):
     app.state.mcp_security = McpSecurity(operator_token=OPERATOR_KEY)
+    app.state.cockpit_pin = COCKPIT_PIN
     return OPERATOR_KEY
 
 
@@ -26,7 +28,8 @@ def propose(client, key, args=STORM):
 
 
 def decide(client, action_id, decision="valider", headers=None):
-    return client.post(f"/api/mcp/actions/{action_id}/decision", json={"decision": decision}, headers=headers or {})
+    decision_headers = {"X-Cockpit-Pin": COCKPIT_PIN} if headers is None else headers
+    return client.post(f"/api/mcp/actions/{action_id}/decision", json={"decision": decision}, headers=decision_headers)
 
 
 def test_raise_alert_only_files_a_proposal(client, app, operator):
@@ -37,7 +40,7 @@ def test_raise_alert_only_files_a_proposal(client, app, operator):
     assert "cannot validate it yourself" in proposal["next_step"]
     assert app.state.alerts.list() == []
     listed = client.get("/api/mcp/actions").json()
-    assert listed["pin_required"] is False
+    assert listed["pin_required"] is True
     assert [a["id"] for a in listed["actions"]] == [proposal["id"]]
     assert client.get("/api/mcp/activity").json()["events"][0]["outcome"] == "confirmation_requise"
 
@@ -100,21 +103,35 @@ def test_cockpit_pin(client, app, operator):
     app.state.cockpit_pin = "4821"
     action_id = propose(client, operator)["id"]
     assert client.get("/api/mcp/actions").json()["pin_required"] is True
-    assert decide(client, action_id).status_code == 403
+    assert decide(client, action_id, headers={}).status_code == 403
     assert decide(client, action_id, headers={"X-Cockpit-Pin": OPERATOR_KEY}).status_code == 403
     assert app.state.alerts.list() == []
     assert decide(client, action_id, headers={"X-Cockpit-Pin": "4821"}).status_code == 200
 
 
-def test_cockpit_pin_from_environment(client, monkeypatch):
-    monkeypatch.setenv("NAMIB_COCKPIT_PIN", "1234")
-    assert client.get("/api/mcp/actions").json()["pin_required"] is True
+@pytest.mark.parametrize("pin", ["", OPERATOR_KEY])
+def test_approval_fails_closed_without_an_independent_pin(client, app, operator, pin):
+    app.state.cockpit_pin = pin
+    action_id = propose(client, operator)["id"]
+    denied = decide(client, action_id, headers={"X-Cockpit-Pin": OPERATOR_KEY})
+    assert denied.status_code == 503
+    assert app.state.alerts.list() == []
+    assert payload(call(client, "action_status", {"action_id": action_id}, key=operator))["status"] == "en_attente"
+
+
+def test_cockpit_pin_from_environment(client, app, monkeypatch, operator):
+    del app.state.cockpit_pin
+    monkeypatch.setenv("NAMIB_COCKPIT_PIN", COCKPIT_PIN)
+    action_id = propose(client, operator)["id"]
+    assert decide(client, action_id).status_code == 200
 
 
 def test_decision_from_another_site_is_refused(client, app, operator):
     action_id = propose(client, operator)["id"]
-    assert decide(client, action_id, headers={"Origin": "https://evil.example"}).status_code == 403
-    assert decide(client, action_id, headers={"Origin": "http://testserver"}).status_code == 200
+    denied = decide(client, action_id, headers={"Origin": "https://evil.example", "X-Cockpit-Pin": COCKPIT_PIN})
+    accepted = decide(client, action_id, headers={"Origin": "http://testserver", "X-Cockpit-Pin": COCKPIT_PIN})
+    assert denied.status_code == 403
+    assert accepted.status_code == 200
 
 
 def test_bad_decision_value(client, operator):

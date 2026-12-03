@@ -26,6 +26,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
+from fastapi import Request
+
 READER = "lecteur"
 OPERATOR = "operateur"
 ANONYMOUS = "anonyme"
@@ -118,3 +120,10 @@ class McpSecurity:
         if host and parts.netloc == host.lower():
             return True
         return origin in self.allowed_origins
+
+
+def get_security(request: Request) -> McpSecurity:
+    state = request.app.state
+    if not hasattr(state, "mcp_security"):
+        state.mcp_security = McpSecurity.from_env()
+    return state.mcp_security

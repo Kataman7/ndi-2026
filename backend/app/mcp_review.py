@@ -3,7 +3,7 @@
 Only the cockpit calls these routes; they are not MCP tools, so an assistant
 cannot reach them through the MCP server. Extra locks:
 
-- ``NAMIB_COCKPIT_PIN``: when set, a decision needs this PIN (typed by the
+- ``NAMIB_COCKPIT_PIN``: a decision needs this separate PIN (typed by the
   person, kept in the page's memory only). The MCP keys are not accepted here.
 - a browser request coming from another site is refused (Origin check).
 """
@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from app.deps import Log, Now
 from app.mcp_actions import ActionConflict, ActionError, get_desk
 from app.mcp_activity import get_activity
+from app.mcp_security import ANONYMOUS, get_security
 
 PIN_ENV = "NAMIB_COCKPIT_PIN"
 HUMAN = "humain"
@@ -64,7 +65,7 @@ def _same_site(request: Request) -> bool:
 @router.get("")
 def list_actions(request: Request, now: Now) -> ActionList:
     actions = [ActionView(**a.public()) for a in get_desk(request).recent(now())]
-    return ActionList(pin_required=bool(_pin(request)), actions=actions)
+    return ActionList(pin_required=True, actions=actions)
 
 
 @router.post("/{action_id}/decision")
@@ -79,7 +80,12 @@ def decide(
     if not _same_site(request):
         raise HTTPException(403, "request from another site")
     pin = _pin(request)
-    if pin and not hmac.compare_digest((x_cockpit_pin or "").encode(), pin.encode()):
+    if not pin:
+        raise HTTPException(503, "cockpit approval requires NAMIB_COCKPIT_PIN")
+    matching_key = get_security(request).authenticate(f"Bearer {pin}")
+    if matching_key is not None and matching_key.scope != ANONYMOUS:
+        raise HTTPException(503, "cockpit approval requires a separate credential")
+    if not hmac.compare_digest((x_cockpit_pin or "").encode(), pin.encode()):
         raise HTTPException(403, "wrong cockpit PIN")
     approve = data.decision == "valider"
     try:

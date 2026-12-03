@@ -21,7 +21,7 @@ python3 -c "import secrets; print(secrets.token_hex(24))"   # une fois pour chaq
 export NAMIB_MCP_READER_TOKEN=...      # clé lecteur : lit tout, n'écrit rien
 export NAMIB_MCP_OPERATOR_TOKEN=...    # clé opérateur : peut aussi proposer une alerte et lire les logs
 export NAMIB_MCP_ALLOWED_ORIGINS=https://jury.example   # optionnel : sites web autorisés en plus du nôtre
-export NAMIB_COCKPIT_PIN=...           # optionnel : code demandé avant Valider / Refuser sur le cockpit
+export NAMIB_COCKPIT_PIN=...           # secret distinct des clés MCP, requis pour Valider / Refuser
 make dev
 ```
 
@@ -99,7 +99,7 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | Limite de débit (120 req/min) | une IA qui boucle ou un abus | `mcp_security.py` |
 | Outils d'écriture cachés et refusés | la clé lecteur ne voit pas `raise_alert`, et un appel direct est refusé (`-32003`) | `mcp.py` |
 | Vérification des arguments | types, bornes, valeurs permises, champs inconnus refusés avant d'exécuter | `mcp_schema.py` |
-| Validation humaine sur le cockpit | aucune écriture sans clic « Valider » d'une personne ; routes hors MCP, PIN optionnel, autre site refusé, décision définitive, expiration 10 min | `mcp_actions.py`, `mcp_review.py` |
+| Validation humaine sur le cockpit | aucune écriture sans clic « Valider » d'une personne ; routes hors MCP, PIN distinct des clés MCP obligatoire, autre site refusé, décision définitive, expiration 10 min | `mcp_actions.py`, `mcp_review.py` |
 | Bouclier anti-injection | texte écrit par d'autres (alertes, logs) nettoyé ; phrases qui donnent des ordres à l'IA signalées | `mcp_guard.py` |
 | Journal d'activité | tout se voit, sans secret (ni clé, ni argument, ni réponse brute) | `mcp_activity.py` |
 

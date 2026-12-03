@@ -18,6 +18,7 @@ function explain(error: unknown): string {
   const msg = (error as Error).message
   if (msg.startsWith('HTTP 403')) return 'Refusé : code PIN du cockpit incorrect.'
   if (msg.startsWith('HTTP 409')) return 'Déjà traitée ou expirée.'
+  if (msg.startsWith('HTTP 503')) return 'Validation indisponible : configurez un code PIN distinct sur le serveur.'
   return `Échec : ${msg}`
 }
 
@@ -52,7 +53,6 @@ export function McpProposals({ variant }: { variant: 'banner' | 'page' }) {
       Code PIN du cockpit
       <input
         type="password"
-        inputMode="numeric"
         autoComplete="off"
         value={pin}
         onInput={(e) => {

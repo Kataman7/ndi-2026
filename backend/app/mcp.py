@@ -36,7 +36,7 @@ from app.hq import summary as hq_summary
 from app.mcp_actions import ActionError, get_desk
 from app.mcp_activity import Outcome, get_activity
 from app.mcp_schema import ArgumentError, number, obj, text, validate
-from app.mcp_security import Caller, McpSecurity
+from app.mcp_security import Caller, get_security
 
 PROTOCOL_VERSION = "2025-06-18"
 SUPPORTED_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
@@ -80,16 +80,6 @@ class Tool:
                 "openWorldHint": False,
             },
         }
-
-
-# ---------- state helpers (created on first use, one per app) ----------
-
-
-def get_security(request: Request) -> McpSecurity:
-    state = request.app.state
-    if not hasattr(state, "mcp_security"):
-        state.mcp_security = McpSecurity.from_env()
-    return state.mcp_security
 
 
 # ---------- read tools ----------

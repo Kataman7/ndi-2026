@@ -54,6 +54,7 @@ describe('<McpProposals />', () => {
   it.each([
     [409, 'Déjà traitée ou expirée.'],
     [500, 'Échec : HTTP 500'],
+    [503, 'Validation indisponible : configurez un code PIN distinct sur le serveur.'],
   ])('reports a failed decision (%i)', async (status, text) => {
     serveApi({
       'GET /api/mcp/actions': () => ({ body: proposals }),
