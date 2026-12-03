@@ -31,7 +31,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_mock, mcp_planner, mcp_review
+from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_planner, mcp_review
 from app.hq import summary as hq_summary
 from app.mcp_actions import ActionError, get_desk
 from app.mcp_activity import Outcome, get_activity
@@ -122,6 +122,36 @@ PROPOSAL_OUT = _out(
     },
     ["id", "tool", "summary", "status", "expires_at"],
 )
+DRAFT_OUT = _out(
+    {
+        "simulation": {"type": "boolean"},
+        "draft_id": {"type": "string"},
+        "incident_id": {"type": "string"},
+        "evidence_revision": {"type": "integer"},
+        "reason_code": {"type": "string", "enum": ["duplicate_observation"]},
+        "status": {"type": "string", "enum": ["pending_review", "accepted", "deferred"]},
+        "created_via": {"type": "string"},
+        "current_count": {"type": "integer"},
+        "proposed_count": {"type": "integer"},
+        "rationale": {"type": "string"},
+        "already_existed": {"type": "boolean"},
+        "deep_link": {"type": "string"},
+    },
+    [
+        "simulation",
+        "draft_id",
+        "incident_id",
+        "evidence_revision",
+        "reason_code",
+        "status",
+        "created_via",
+        "current_count",
+        "proposed_count",
+        "rationale",
+        "already_existed",
+        "deep_link",
+    ],
+)
 
 
 # ---------- read tools ----------
@@ -176,15 +206,26 @@ def _vigilance(request: Request, _args: dict) -> Any:
 
 
 def _mission_status(_request: Request, _args: dict) -> Any:
-    return mcp_mock.mock_mission_status()
+    return _request.app.state.incidents.mission_status(_request.app.state.clock())
 
 
 def _incidents(_request: Request, _args: dict) -> Any:
-    return mcp_mock.mock_incidents()
+    args = _args
+    return _request.app.state.incidents.list_incidents(
+        robot_id=args.get("robot_id", ""),
+        kind=args.get("kind", ""),
+        limit=args.get("limit", 5),
+    )
 
 
 def _incident_evidence(_request: Request, args: dict) -> Any:
-    return mcp_mock.mock_incident_evidence(args["incident_id"])
+    return _request.app.state.incidents.incident_evidence(args["incident_id"])
+
+
+def _create_review_draft(request: Request, args: dict) -> Any:
+    return request.app.state.incidents.create_review_draft(
+        args["incident_id"], args["evidence_revision"], args["reason_code"]
+    )
 
 
 def _safe_window(request: Request, args: dict) -> Any:
@@ -266,8 +307,14 @@ TOOLS = [
     ),
     Tool(
         "list_incidents",
-        "List current simulated incidents with their robot, summary, and confirmation status.",
-        obj(),
+        "List incidents newest first, optionally filtered by source robot and kind.",
+        obj(
+            {
+                "robot_id": text("Filter by source robot", enum=["CH2019", "QrX16"]),
+                "kind": text("Filter by incident kind", enum=["wildlife", "telemetry"]),
+                "limit": number("Maximum incidents (default 5)", 1, 20, integer=True),
+            }
+        ),
         _incidents,
     ),
     Tool(
@@ -275,6 +322,22 @@ TOOLS = [
         "Get receipts and duplicate counts for one incident.",
         obj({"incident_id": text("Incident identifier", max_length=40)}, ["incident_id"]),
         _incident_evidence,
+    ),
+    Tool(
+        "create_review_draft",
+        "Propose correcting a duplicate observation. The server verifies the evidence and computes the count; "
+        "a base-camp operator must decide in the cockpit. This tool cannot apply the correction.",
+        obj(
+            {
+                "incident_id": text("Incident identifier", max_length=40),
+                "evidence_revision": number("Revision returned by get_incident_evidence", 1, 1000000, integer=True),
+                "reason_code": text("Supported review reason", enum=["duplicate_observation"]),
+            },
+            ["incident_id", "evidence_revision", "reason_code"],
+        ),
+        _create_review_draft,
+        write=True,
+        output_schema=DRAFT_OUT,
     ),
     Tool(
         "get_cockpit",
@@ -422,17 +485,28 @@ def call_tool(request: Request, caller: Caller, params: dict[str, Any]) -> dict[
     begin = time.perf_counter()
     name = str(params.get("name"))
     tool = TOOLS_BY_NAME.get(name)
+    raw_arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+    incident_id = raw_arguments.get("incident_id")
+    valid_incident_id = isinstance(incident_id, str) and re.fullmatch(r"inc-[A-Za-z0-9._:-]{1,32}", incident_id)
+    safe_incident_id = incident_id if valid_incident_id else None
     if tool is None:
         raise RPCError(-32602, f"unknown tool: {name}")
     if tool.write and not caller.can_write:
-        _record(request, name, caller, "refuse", begin)
+        get_activity(request).add(request.app.state.clock(), name, caller.scope, "refuse", incident_id=safe_incident_id)
         raise RPCError(FORBIDDEN, f"forbidden: '{name}' needs the operator key")
     try:
         args = validate(tool.input_schema, params.get("arguments"))
         out = tool.run(request, args)
     except (ArgumentError, ValidationError, ActionError, TypeError, ValueError) as exc:
         outcome: Outcome = "erreur" if isinstance(exc, ActionError) else "arguments_invalides"
-        _record(request, name, caller, outcome, begin)
+        get_activity(request).add(
+            request.app.state.clock(),
+            name,
+            caller.scope,
+            outcome,
+            round((time.perf_counter() - begin) * 1000),
+            incident_id=safe_incident_id,
+        )
         return {"content": [_text_block(f"invalid arguments: {exc}")], "isError": True}
 
     result = out if isinstance(out, ToolResult) else ToolResult(out)
@@ -446,7 +520,15 @@ def call_tool(request: Request, caller: Caller, params: dict[str, Any]) -> dict[
             content.append(_text_block(mcp_guard.warning(hits)))
             outcome, detail = "injection_neutralisee", f"{len(hits)} passage(s) suspect(s) signalé(s)"
     content.append(_text_block(json.dumps(value, ensure_ascii=False, indent=2)))
-    _record(request, name, caller, outcome, begin, detail)
+    get_activity(request).add(
+        request.app.state.clock(),
+        name,
+        caller.scope,
+        outcome,
+        round((time.perf_counter() - begin) * 1000),
+        detail,
+        incident_id=safe_incident_id,
+    )
     request.app.state.log.info("mcp tool call", component="mcp", tool=name, caller=caller.scope, outcome=outcome)
     return {"content": content, "structuredContent": value if isinstance(value, dict) else {"items": value}}
 

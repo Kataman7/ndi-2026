@@ -7,6 +7,7 @@ import { Checklist } from './pages/Checklist'
 import { Cockpit } from './pages/Cockpit'
 import { HQ } from './pages/HQ'
 import { Logs } from './pages/Logs'
+import { Incident } from './pages/Incident'
 import { Vigilance } from './pages/Vigilance'
 
 const MapCockpit = lazy(() => import('./namib/Cockpit').then(({ Cockpit }) => ({ default: Cockpit })))
@@ -20,12 +21,14 @@ const ROUTES = {
   hq: { label: 'QG', page: HQ },
   ia: { label: 'IA', page: Assistant },
   'admin/logs': { label: 'Logs', page: Logs },
+  incidents: { label: 'Incidents', page: Incident },
 } as const
 type Route = keyof typeof ROUTES
 
 function useRoute(): Route {
   const read = (): Route => {
     const r = location.hash.replace(/^#\/?/, '')
+    if (r.startsWith('incidents/')) return 'incidents'
     return r in ROUTES ? (r as Route) : 'home'
   }
   const [route, setRoute] = useState<Route>(read)

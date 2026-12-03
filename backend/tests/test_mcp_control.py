@@ -236,7 +236,7 @@ def test_sealed_log_can_be_downloaded_and_checked_offline(client):
     first, second = body["events"]
     assert second["prev"] == first["seal"]
     fields = [second["prev"], second["id"], second["at"], second["name"], second["caller"], second["outcome"]]
-    fields += [second["duration_ms"], second["detail"] or ""]
+    fields += [second["duration_ms"], second["detail"] or "", second["incident_id"] or ""]
     import hashlib
 
     recomputed = hashlib.sha256("|".join(map(str, fields)).encode()).hexdigest()
@@ -249,7 +249,14 @@ def test_sealed_log_can_be_downloaded_and_checked_offline(client):
 def test_tools_declare_and_honour_their_output_schema(secured, client):
     tools = {t["name"]: t for t in rpc(client, "tools/list", key=OPERATOR_KEY)["result"]["tools"]}
     declared = {name for name, t in tools.items() if "outputSchema" in t}
-    assert declared == {"find_safe_window", "get_vigilance", "raise_alert", "action_status", "cancel_action"}
+    assert declared == {
+        "find_safe_window",
+        "get_vigilance",
+        "raise_alert",
+        "action_status",
+        "cancel_action",
+        "create_review_draft",
+    }
     window = call(client, "find_safe_window", {"duration_h": 2}, key=OPERATOR_KEY)["structuredContent"]
     validate(tools["find_safe_window"]["outputSchema"], window)
     validate(
@@ -261,3 +268,10 @@ def test_tools_declare_and_honour_their_output_schema(secured, client):
     validate(tools["action_status"]["outputSchema"], status)
     withdrawn = call(client, "cancel_action", {"action_id": proposal["id"]}, key=OPERATOR_KEY)["structuredContent"]
     validate(tools["cancel_action"]["outputSchema"], withdrawn)
+    draft = call(
+        client,
+        "create_review_draft",
+        {"incident_id": "inc-001", "evidence_revision": 1, "reason_code": "duplicate_observation"},
+        key=OPERATOR_KEY,
+    )["structuredContent"]
+    validate(tools["create_review_draft"]["outputSchema"], draft)
