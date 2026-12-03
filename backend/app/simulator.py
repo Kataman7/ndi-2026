@@ -200,7 +200,5 @@ class Simulator:
             at = when + timedelta(hours=h)
             env = self.environment(at)
             risk = 90 if env.sandstorm else round(min(60, max(0, (env.wind_kmh - 15) * 2.5)))
-            out.append(
-                ForecastHour(time=at, air_temp_c=env.air_temp_c, wind_kmh=env.wind_kmh, storm_risk_pct=risk)
-            )
+            out.append(ForecastHour(time=at, air_temp_c=env.air_temp_c, wind_kmh=env.wind_kmh, storm_risk_pct=risk))
         return out

@@ -9,7 +9,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
-from app import admin, cockpit, middleware
+from app import admin, alerts, cockpit, middleware
 from app.deps import Clock
 from app.logs import Logger, LogStore
 from app.simulator import Simulator
@@ -37,11 +37,12 @@ def create_app(
     app.state.log = logger or Logger(LogStore())
     app.state.clock = clock
     app.state.sim = sim or Simulator()
+    app.state.alerts = alerts.AlertStore()
     app.state.started = time.monotonic()
 
     middleware.install(app)
     # One router per workstream. Keep the SPA catch-all route below last.
-    for module in (admin, cockpit):
+    for module in (admin, cockpit, alerts):
         app.include_router(module.router)
 
     @app.get("/api/health", tags=["meta"])
