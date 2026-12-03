@@ -34,6 +34,18 @@ make setup                                                       # installe le h
 - Tu as **relu, compris et testé** ce que tu commites. Si tu ne sais pas l'expliquer au jury,
   ça ne part pas.
 
+**Signature « Verified » (recommandé)** : signe tes commits avec *ta* clé SSH, sur *ta* machine.
+
+```bash
+ssh-keygen -t ed25519 -C "<login>@ndi"            # si tu n'as pas encore de clé
+# GitHub → Settings → SSH and GPG keys → New SSH key → type « Signing Key » → coller ~/.ssh/id_ed25519.pub
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519.pub
+git config --global commit.gpgsign true
+```
+
+N'ajoute jamais à ton compte une clé de signature dont tu ne détiens pas la clé privée.
+
 Le hook `.githooks/commit-msg` (installé par `make setup`) refuse un commit qui contient un
 trailer d'IA, une identité Git vide ou au nom d'un outil, ou une branche `claude/…`.
 Ne le contourne pas (`--no-verify` interdit).
