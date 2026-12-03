@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
+import { Desert } from './ia/Desert'
 import { journey } from './ia/gates'
 import './ia/ia.css'
 import { Ridge } from './ia/Ridge'
@@ -146,21 +147,28 @@ export function Assistant() {
 
   return (
     <section className="ia-room">
-      <header className="ia-head">
-        <h1>Liaison IA</h1>
-        {info && (
-          <p className={`ia-mode ${info.mode === 'dev' ? 'is-open' : ''}`}>
-            {info.mode === 'dev' ? 'Mode démo : lecture seule, sans clé' : 'Serveur sécurisé par clés'}
+      <header className="ia-hero">
+        <Desert />
+        <div className="ia-hero-text">
+          <div className="ia-head">
+            <h1>Liaison IA</h1>
+            {info && (
+              <p className={`ia-mode ${info.mode === 'dev' ? 'is-open' : ''}`}>
+                {info.mode === 'dev' ? 'Mode démo : lecture seule, sans clé' : 'Serveur sécurisé par clés'}
+              </p>
+            )}
+          </div>
+          <p className="ia-lede">
+            Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et
+            rien ne s'écrit sans votre clic sur « Valider ».
           </p>
-        )}
+        </div>
       </header>
-      <p className="ia-lede">
-        Une IA peut lire le cockpit et proposer des alertes. Chaque demande passe ces contrôles, et rien ne s'écrit
-        sans votre clic sur « Valider ».
-      </p>
 
-      {error && <p className="error">Liaison interrompue : {error}</p>}
-      <Ridge latest={feed?.events[0] ?? null} byOutcome={feed?.by_outcome ?? {}} />
+      <div className="ia-trail">
+        {error && <p className="error">Liaison interrompue : {error}</p>}
+        <Ridge latest={feed?.events[0] ?? null} byOutcome={feed?.by_outcome ?? {}} />
+      </div>
 
       <McpProposals variant="page" />
 

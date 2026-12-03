@@ -1,40 +1,102 @@
 @import '@fontsource-variable/manrope';
+@import '@fontsource-variable/fraunces/soft.css';
 
-/* Liaison IA: same paper, pine and sand as the expedition map, so the two read as one product. */
+/* Liaison IA: an afternoon in the Namib by day, a desert night in dark mode. */
 .ia-room {
-  --paper: #faf8f1;
-  --ink: #183329;
-  --muted: #52685c;
-  --pine: #103d2c;
-  --sage: #e6efe1;
-  --line: #d4dace;
-  --sand: #c9a46a;
-  --oxide: #a3341f;
-  --amber: #8a4e06;
-  --amber-bg: #f6e7cc;
-  /* full-bleed paper behind the page column */
+  --sky-top: #fde9cc;
+  --sky-bottom: #f7c393;
+  --sun: #f0913f;
+  --dune-4: #efbe8a;
+  --dune-3: #e59f66;
+  --dune-2: #d6844c;
+  --sand: #f2d3a3;
+  --ripple: #fbe2c2;
+  --cactus: #5a7d42;
+  --cactus-light: #93b46c;
+  --bloom: #e5546c;
+  --rock: #8c6a52;
+  --paper: #fdf6ea;
+  --ink: #3a2314;
+  --muted: #7a5a44;
+  --pine: #3e5f2f;
+  --sage: #f6e6cc;
+  --line: #ead6b8;
+  --oxide: #b03a1e;
+  --amber: #b45f0c;
+  --amber-bg: #fbe5c4;
   margin: -1rem calc(50% - 50vw) 0;
-  padding: 2.25rem max(1.5rem, calc(50vw - 480px)) 3.5rem;
+  padding: 0 max(1.5rem, calc(50vw - 480px)) 3.5rem;
   background: var(--paper);
   color: var(--ink);
   font: 16px/1.5 'Manrope Variable', system-ui, sans-serif;
 }
 @media (prefers-color-scheme: dark) {
   .ia-room {
-    --paper: #121a16;
-    --ink: #e7eee5;
-    --muted: #9db3a6;
-    --pine: #8fd0ab;
-    --sage: #1c2a23;
-    --line: #2c3c33;
-    --sand: #b08d55;
-    --oxide: #ff8a73;
-    --amber: #f2b45a;
-    --amber-bg: #33270f;
+    --sky-top: #0f1029;
+    --sky-bottom: #3a2b52;
+    --sun: #f3e7c6;
+    --dune-4: #4a3550;
+    --dune-3: #5b3f4f;
+    --dune-2: #6b4a4c;
+    --sand: #2b2129;
+    --ripple: #7d5c5c;
+    --cactus: #2f4a2c;
+    --cactus-light: #4f7046;
+    --bloom: #b9465a;
+    --rock: #3d2e33;
+    --paper: #171319;
+    --ink: #f1e6d6;
+    --muted: #bba78f;
+    --pine: #9cc47d;
+    --sage: #2a2228;
+    --line: #3a2f36;
+    --oxide: #ff8a6e;
+    --amber: #f6b25c;
+    --amber-bg: #3a2a12;
   }
 }
 
-.ia-room h1 { margin: 0; font-size: 2.5rem; font-weight: 850; letter-spacing: -.035em; line-height: 1.05; }
+/* Hero: the scene, with the title in the sky */
+.ia-hero {
+  position: relative; display: flex; flex-direction: column; min-height: 420px; overflow: hidden;
+  margin: 0 calc(-1 * max(1.5rem, calc(50vw - 480px)));
+  background: linear-gradient(var(--sky-top), var(--sky-bottom));
+}
+.desert { position: absolute; inset: 0; width: 100%; height: 100%; }
+.desert .stars { fill: #fff8e6; opacity: 0; }
+.desert .sun { fill: var(--sun); }
+.desert .sun-halo { fill: var(--sun); opacity: .22; transform-origin: 930px 118px; }
+.desert .birds { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: .45; }
+.desert .dune-4 { fill: var(--dune-4); }
+.desert .dune-3 { fill: var(--dune-3); }
+.desert .dune-2 { fill: var(--dune-2); }
+.desert .ground { fill: var(--sand); }
+.desert .ripples { fill: none; stroke: var(--ripple); stroke-width: 3; stroke-linecap: round; opacity: .55; }
+.desert .rock { fill: var(--rock); }
+.desert .rock-light { opacity: .35; fill: var(--ripple); }
+.desert .cactus path { fill: none; stroke: var(--cactus); stroke-linecap: round; stroke-linejoin: round; }
+.desert .cactus .cactus-shine { stroke: var(--cactus-light); stroke-width: 4; opacity: .6; }
+.desert .pear ellipse { fill: var(--cactus); stroke: var(--cactus-light); stroke-width: 2; }
+.desert .bloom { fill: var(--bloom); }
+.desert .grass { fill: none; stroke: var(--rock); stroke-width: 2; stroke-linecap: round; opacity: .7; }
+@media (prefers-color-scheme: dark) {
+  .desert .stars { opacity: .9; }
+  .desert .sun-halo { opacity: .1; }
+  .desert .birds { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .desert .sun-halo { animation: ia-heat 7s ease-in-out infinite; }
+}
+@keyframes ia-heat { 50% { transform: scale(1.12); opacity: .1; } }
+
+.ia-hero-text { position: relative; z-index: 1; order: -1; max-width: 40rem; padding: 2.5rem 0 0 max(1.5rem, calc(50vw - 480px)); box-sizing: content-box; }
+.ia-hero-text .ia-lede { color: var(--ink); opacity: .85; }
+
+.ia-room h1 {
+  margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-variation-settings: 'SOFT' 100;
+  font-size: clamp(2.75rem, 7vw, 4.5rem); font-weight: 800; letter-spacing: -.02em; line-height: 1;
+}
+.ia-room h2 { font-family: 'Fraunces Variable', Georgia, serif; font-variation-settings: 'SOFT' 100; }
 .ia-room h2 { margin: 2.25rem 0 .75rem; font-size: 1.25rem; font-weight: 800; letter-spacing: -.015em; }
 .ia-room h3 { margin: 1.25rem 0 .5rem; font-size: 1rem; font-weight: 800; }
 .ia-room p { max-width: 68ch; }
@@ -42,17 +104,18 @@
 .ia-room button { font-weight: 750; border-radius: 9px; background: var(--pine); color: var(--paper); }
 .ia-room button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 
-.ia-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .5rem 1rem; }
+.ia-head { display: flex; flex-direction: column; align-items: flex-start; gap: .75rem; }
 .ia-mode { margin: 0; padding: .3rem .75rem; border-radius: 99px; background: var(--sage); font-size: .85rem; font-weight: 750; }
 .ia-mode.is-open { background: var(--amber-bg); color: var(--amber); }
 .ia-lede { margin: .75rem 0 0; color: var(--muted); font-size: 1.05rem; }
 
 /* The line of defense: the one memorable thing on the page */
-.ridge { margin: 2.5rem 0 0; }
+.ia-trail { margin: -1px calc(-1 * max(1.5rem, calc(50vw - 480px))); padding: .5rem max(1.5rem, calc(50vw - 480px)) 1.75rem; background: var(--sand); }
+.ridge { margin: 0; }
 .ridge-track { position: relative; margin: 0 2.5rem; padding-top: 8px; }
 .ridge-line {
   position: absolute; left: 0; right: 0; top: 18px; height: 4px; border-radius: 4px;
-  background: repeating-linear-gradient(90deg, var(--sand) 0 12px, transparent 12px 19px);
+  background: repeating-linear-gradient(90deg, var(--rock) 0 12px, transparent 12px 19px); opacity: .55;
 }
 .ridge-stops { list-style: none; margin: 0; padding: 0; position: relative; height: 5.6rem; }
 .ridge-stop {
@@ -60,7 +123,7 @@
   display: grid; justify-items: center; gap: .15rem; width: 6.5rem; text-align: center;
 }
 .ridge-node {
-  width: 24px; height: 24px; border-radius: 50%; background: var(--paper); border: 4px solid var(--sand);
+  width: 24px; height: 24px; border-radius: 50%; background: var(--paper); border: 4px solid var(--dune-3);
 }
 .ridge-stop.is-passed .ridge-node { border-color: var(--pine); }
 .ridge-stop:first-child .ridge-node, .ridge-stop:last-child .ridge-node { border-color: var(--pine); background: var(--pine); }
@@ -88,10 +151,20 @@
 @keyframes ridge-wait { 50% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--amber) 25%, transparent); } }
 
 
-.ridge figcaption { margin-top: 1.1rem; padding: .8rem 1rem; border-left: 4px solid var(--sand); background: var(--sage); border-radius: 0 9px 9px 0; }
+.ridge figcaption { margin-top: 1.1rem; padding: .8rem 1rem; border-left: 4px solid var(--dune-2); background: var(--paper); border-radius: 0 9px 9px 0; }
 
 /* Proposals waiting for a person, on this page */
-.ia-room .inline-proposals { background: var(--paper); border: 2px solid var(--amber); border-left-width: 8px; border-radius: 12px; padding: 1rem; }
+/* The proposal is a page torn from the field notebook, spiral holes along the top */
+.ia-room .inline-proposals {
+  position: relative; padding: 2.1rem 1.25rem 1.1rem; border: 0; border-radius: 6px;
+  background:
+    radial-gradient(circle at 50% 50%, var(--sand) 0 5px, transparent 6px) 10px 9px / 30px 18px repeat-x,
+    #fffdf7;
+  color: #3a2314;
+  box-shadow: 0 1px 0 #e7d3b3, 0 8px 22px -12px #8c6a5288;
+  border-left: 6px solid var(--amber);
+}
+@media (prefers-color-scheme: dark) { .ia-room .inline-proposals { background-color: #2a2228; color: var(--ink); } }
 .ia-room .decided { list-style: none; padding: 0; margin: .75rem 0 0; display: grid; gap: .35rem; }
 .ia-room .decided li { background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: .5rem 0 0; }
 
@@ -126,12 +199,14 @@
 
 /* Phones: the line turns vertical, checkpoints stack, the marker runs top to bottom */
 @media (max-width: 560px) {
-  .ia-room { padding-top: 1.5rem; padding-bottom: 2.5rem; }
-  .ia-room h1 { font-size: 2rem; }
+  /* the whole landscape as a band under the title, nothing cropped */
+  .ia-hero { min-height: 0; }
+  .ia-hero-text { padding: 1.5rem 1rem .5rem; max-width: none; }
+  .desert { position: static; display: block; height: auto; aspect-ratio: 3 / 1; }
   .ridge-track { margin: 0; padding: 0; }
   .ridge-line {
     left: 10px; right: auto; top: 0; bottom: 0; width: 4px; height: auto;
-    background: repeating-linear-gradient(180deg, var(--sand) 0 12px, transparent 12px 19px);
+    background: repeating-linear-gradient(180deg, var(--rock) 0 12px, transparent 12px 19px);
   }
   .ridge-stops { height: auto; display: grid; grid-auto-rows: 2.75rem; }
   .ridge-stop {
