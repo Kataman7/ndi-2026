@@ -141,6 +141,18 @@
   .desert .patrol-move .tyre { animation: none; }
   .desert .haze { animation: ia-haze 4s ease-in-out infinite alternate; }
 }
+.desert .shooting-star { stroke: #fff8e6; stroke-width: 2.5; stroke-linecap: round; opacity: 0; }
+.desert .mirage { fill: none; stroke: #fff6e6; stroke-width: 3; stroke-linecap: round; opacity: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .ia-room[data-phase='nuit'] .desert .shooting-star { animation: ia-shoot 9s ease-in infinite; }
+  .ia-room[data-phase='jour'] .desert .mirage { animation: ia-mirage 3.4s ease-in-out infinite alternate; }
+}
+@keyframes ia-shoot {
+  0%, 82% { opacity: 0; transform: translate(0, 0); }
+  86% { opacity: 1; }
+  96%, 100% { opacity: 0; transform: translate(240px, 52px); }
+}
+@keyframes ia-mirage { from { opacity: .12; transform: translateX(-12px) scaleY(.8); } to { opacity: .4; transform: translateX(12px) scaleY(1.3); } }
 @keyframes ia-wind { from { transform: translateX(-200px); } to { transform: translateX(1400px); } }
 @keyframes ia-twinkle { from { opacity: .35; } to { opacity: 1; } }
 @keyframes ia-heat { 50% { transform: scale(1.12); opacity: .1; } }

@@ -72,10 +72,10 @@ function Scout({ alert }: { alert: boolean }) {
 }
 
 const STREAKS = [
-  { y: 205, len: 120, delay: 0 },
-  { y: 238, len: 80, delay: -0.6 },
-  { y: 262, len: 150, delay: -1.3 },
-  { y: 285, len: 90, delay: -0.2 },
+  { y: 282, len: 120, delay: 0 },
+  { y: 292, len: 80, delay: -0.6 },
+  { y: 306, len: 150, delay: -1.3 },
+  { y: 314, len: 90, delay: -0.2 },
   { y: 300, len: 130, delay: -1.8 },
   { y: 322, len: 70, delay: -0.9 },
   { y: 341, len: 110, delay: -2.4 },
@@ -112,6 +112,7 @@ export function Desert({ hour, snap }: { hour: number; snap: Snapshot | null }) 
         {STARS.map(([cx, cy, r], i) => (
           <circle key={cx} cx={cx} cy={cy} r={r} style={{ animationDelay: `${-i * 0.7}s` }} />
         ))}
+        <path className="shooting-star" d="M130 12 l64 14" />
       </g>
       <g className={`sky-body is-${sky.body}`} style={{ transform: `translate(${sky.x}px, ${sky.y}px)` }}>
         <circle className="halo" r="92" />
@@ -128,6 +129,9 @@ export function Desert({ hour, snap }: { hour: number; snap: Snapshot | null }) 
         <path d="M0 0 q8 -8 16 0 q8 -8 16 0 M50 -22 q6 -6 12 0 q6 -6 12 0" />
       </g>
 
+ <g className="mirage">
+        <path d="M730 228 q40 -5 80 0 t80 0 t80 0" />
+      </g>
       <path className="dune-4" d="M0 250 C150 212 300 232 420 216 S700 188 830 222 S1060 236 1200 204 V400 H0Z" />
       <path className="dune-3" d="M0 292 C180 250 360 300 560 270 S900 236 1200 284 V400 H0Z" />
       <g className="ripples">

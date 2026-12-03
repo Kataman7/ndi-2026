@@ -188,6 +188,10 @@ def export(request: Request) -> JSONResponse:
 
 def render(feed: McpActivity) -> str:
     lines = [
+        r"                       \ | /                          _",
+        r"     _/\_            --  O  --        /\__        ( )  |_|",
+        r"  __/    \____/\________/ | \_______/    \_______|_|__|_|____",
+        "",
         "ACTIVITÉ IA (MCP)",
         textmode.rule("="),
         textmode.row("Appels", f"{feed.total_calls} dont {feed.refusals} refusés"),
