@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
@@ -14,6 +14,8 @@ const CALLERS: Record<string, string> = {
   lecteur: 'clé lecteur',
   anonyme: 'sans clé, mode démo',
   humain: 'décision humaine',
+  autotest: 'audit des défenses',
+  jury: 'clé jury',
   rediffusion: 'rediffusion de la démo',
   inconnu: 'clé invalide',
 }
@@ -32,6 +34,7 @@ const TOOLS_FR: Record<string, string> = {
   hq_summary: 'Lire la synthèse du QG Star Command.',
   get_vigilance: 'Lire la vigilance de l’explorateur (tests de réaction).',
   raise_alert: 'Proposer une alerte, que vous validez ou refusez ici.',
+  propose_duplicate_correction: 'Proposer de corriger un incident compté en double, que vous validez ici.',
   action_status: 'Suivre une de ses propositions.',
   cancel_action: 'Retirer une de ses propositions, jamais la valider.',
   search_logs: 'Chercher dans les logs pour diagnostiquer une panne.',
@@ -156,19 +159,38 @@ function useNamibHour(serverTime: string | undefined): number {
   return namibHour(serverTime ?? now)
 }
 
+// « 24 h en 20 s »: runs the scene's clock through a whole day, then hands it back.
+function useTimeLapse(realHour: number) {
+  const [lapse, setLapse] = useState<number | null>(null)
+  const running = lapse !== null
+  useEffect(() => {
+    if (!running) return
+    const t = setInterval(() => setLapse((h) => (h === null || h >= 24 ? null : h + 0.12)), 100)
+    return () => clearInterval(t)
+  }, [running])
+  const hour = lapse === null ? realHour : (realHour + lapse) % 24
+  return { hour, running, toggle: () => setLapse(running ? null : 0) }
+}
+
 // « IA qu'à demander »: every assistant request crosses the line of defense, in plain sight.
 export function Assistant() {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
   const { data: info, refresh: refreshInfo } = usePoll(api.mcpInfo, 5000)
   const { data: snap } = usePoll(api.cockpit, 10_000)
   const endpoint = `${location.origin}/mcp`
-  const hour = useNamibHour(snap?.time)
+  const { hour, running: lapsing, toggle: toggleLapse } = useTimeLapse(useNamibHour(snap?.time))
+  const hero = useRef<HTMLElement>(null)
+  // Parallax: the dunes shift in depth with the pointer (off when the device asks for less motion, in CSS).
+  const parallax = (e: PointerEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    if (box.width > 0) hero.current?.style.setProperty('--px', String(((e.clientX - box.left) / box.width) * 2 - 1))
+  }
   const env = snap?.environment
   const wind = { '--wind-s': `${windSeconds(env?.wind_kmh ?? 15)}s` } as CSSProperties
 
   return (
     <section className="ia-room" data-phase={phase(hour)} style={wind}>
-      <header className="ia-hero">
+      <header className="ia-hero" ref={hero} onPointerMove={parallax}>
         <Desert hour={hour} snap={snap} />
         <div className="ia-hero-text">
           <div className="ia-head">
@@ -186,6 +208,9 @@ export function Assistant() {
             {env?.sandstorm && <li className="is-storm">Tempête de sable</li>}
             {snap && <li>{snap.vitals.activity === 'marche' ? "L'explorateur marche" : "L'explorateur est au camp"}</li>}
           </ul>
+          <button type="button" className="ghost lapse" aria-pressed={lapsing} onClick={toggleLapse}>
+            {lapsing ? 'Revenir à l’heure réelle' : 'Voir 24 h en 20 s'}
+          </button>
           <p className="ia-lede">
             Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et
             rien ne s'écrit sans votre clic sur « Valider ».

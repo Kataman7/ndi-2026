@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { serveApi, snapshot } from '../../test/fixtures'
 import { Assistant } from '../Assistant'
@@ -94,5 +94,24 @@ describe('live facts on the Liaison IA page', () => {
     expect(await screen.findByText('Tempête de sable')).toBeTruthy()
     expect(screen.getByText("L'explorateur est au camp")).toBeTruthy()
     expect(container.querySelector('.ia-room')?.getAttribute('data-phase')).toBe('nuit')
+  })
+
+  it('runs a whole day in a time-lapse and comes back to the real hour', async () => {
+    serveApi()
+    render(<Assistant />)
+    expect(await screen.findByText('Sesriem, 14:00')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Voir 24 h en 20 s' }))
+    await vi.waitFor(() => expect(screen.queryByText('Sesriem, 14:00')).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: 'Revenir à l’heure réelle' }))
+    expect(await screen.findByText('Sesriem, 14:00')).toBeTruthy()
+  })
+
+  it('shifts the dunes with the pointer', async () => {
+    serveApi()
+    const { container } = render(<Assistant />)
+    const hero = container.querySelector('.ia-hero') as HTMLElement
+    hero.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect
+    fireEvent.pointerMove(hero, { clientX: 750 })
+    expect(hero.style.getPropertyValue('--px')).toBe('0.5')
   })
 })

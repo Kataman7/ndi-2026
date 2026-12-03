@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { api, type JuryKey } from '../../api'
+import { api, type JuryKey, type SelfTest } from '../../api'
 import { getPin, setPin as rememberPin } from '../../pin'
 import { usePoll } from '../../usePoll'
 
@@ -7,6 +7,7 @@ function explain(error: unknown, conflict = 'Déjà 10 clés jury actives : rév
   const msg = (error as Error).message
   if (msg.startsWith('HTTP 403')) return 'Refusé : code PIN du cockpit incorrect.'
   if (msg.startsWith('HTTP 409')) return conflict
+  if (msg.startsWith('HTTP 429')) return 'Trop de codes faux : contrôles bloqués 5 minutes.'
   if (msg.startsWith('HTTP 503')) return 'Indisponible : configurez un code PIN distinct sur le serveur.'
   return `Échec : ${msg}`
 }
@@ -31,6 +32,7 @@ export function HumanControls({
   const [message, setMessage] = useState<string | null>(null)
   const [jury, setJury] = useState<JuryKey | null>(null)
   const [copied, setCopied] = useState(false)
+  const [audit, setAudit] = useState<SelfTest | null>(null)
 
   const run = async (action: () => Promise<string>, conflict?: string) => {
     try {
@@ -61,6 +63,16 @@ export function HumanControls({
       const { revoked } = await api.revokeJuryKeys(pin)
       setJury(null)
       return revoked === 1 ? '1 clé jury révoquée.' : `${revoked} clés jury révoquées.`
+    })
+
+  const selfTest = () =>
+    run(async () => {
+      setAudit(null)
+      const result = await api.selfTest(pin)
+      setAudit(result)
+      return result.held === result.total
+        ? `${result.held} attaques lancées, ${result.held} repoussées.`
+        : `Attention : ${result.total - result.held} défense(s) n’ont pas tenu.`
     })
 
   const replay = () =>
@@ -144,8 +156,34 @@ export function HumanControls({
 
       <div className="control-row">
         <div>
+          <strong>Audit des défenses</strong>
+          <p className="muted">Le serveur lance 13 attaques réelles contre lui-même et montre ce qui tient.</p>
+        </div>
+        <button type="button" onClick={selfTest}>
+          Tester les défenses
+        </button>
+      </div>
+      {audit && (
+        <ol className="audit" aria-label="Résultat de l'audit des défenses">
+          {audit.checks.map((c, i) => (
+            <li key={c.attack} className={c.held ? 'held' : 'failed'} style={{ animationDelay: `${i * 90}ms` }}>
+              <span className="audit-mark" aria-hidden="true">
+                {c.held ? '✓' : '✗'}
+              </span>
+              <span>
+                <strong>{c.attack}</strong>
+                <br />
+                <small>{c.held ? c.defence : 'défense en échec'}</small>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      <div className="control-row">
+        <div>
           <strong>Rediffusion de la démo</strong>
-          <p className="muted">Le serveur rejoue le scénario du jury en une minute, par le vrai code, marqué « rediffusion ».</p>
+          <p className="muted">Le serveur rejoue le scénario du jury en 20 secondes, par le vrai code, marqué « rediffusion ».</p>
         </div>
         <button type="button" onClick={replay}>
           Rejouer la démo

@@ -346,3 +346,34 @@
   .ridge-barrier { top: var(--barrier-row); left: -4px; width: 32px; height: 12px; margin: -6px 0 0; }
 }
 @media (prefers-reduced-motion: reduce) { .ridge-packet { animation: none; } }
+
+/* Depth: far dunes move a little, near cacti more, as the pointer crosses the scene */
+.desert .dune-4, .desert .dune-3, .desert .dune-2, .desert .ripples, .desert .cactus, .desert .pear, .desert .stars, .desert .mirage {
+  transition: transform .35s ease-out, fill 1.2s ease, stroke 1.2s ease;
+}
+.desert .ground, .desert .rock, .desert .tent { transition: fill 1.2s ease; }
+.desert stop { transition: stop-color 1.2s ease; }
+@media (prefers-reduced-motion: no-preference) {
+  .desert .stars { transform: translateX(calc(var(--px, 0) * -4px)); }
+  .desert .dune-4 { transform: translateX(calc(var(--px, 0) * -7px)); }
+  .desert .dune-3 { transform: translateX(calc(var(--px, 0) * -13px)); }
+  .desert .ripples { transform: translateX(calc(var(--px, 0) * -16px)); }
+  .desert .dune-2 { transform: translateX(calc(var(--px, 0) * -20px)); }
+  .desert .cactus, .desert .pear { transform: translateX(calc(var(--px, 0) * -30px)); }
+}
+.desert .dune-4, .desert .dune-3, .desert .dune-2 { transform-origin: center; scale: 1.06 1; }
+
+.ia-room button.lapse { margin-top: .6rem; min-height: 36px; padding: .2rem .8rem; font-size: .85rem; background: #ffffff66; border-color: transparent; color: inherit; }
+.ia-room[data-phase='nuit'] button.lapse, .ia-room[data-phase='crepuscule'] button.lapse { background: #ffffff1f; }
+
+/* Audit of the defences: each attack lands, each defence answers */
+.audit { list-style: none; margin: .25rem 0 .5rem; padding: 0; display: grid; gap: .4rem .9rem; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+.audit li { display: flex; gap: .6rem; align-items: flex-start; padding: .5rem .7rem; border-radius: 9px; background: var(--paper); }
+.audit small { color: var(--muted); }
+.audit-mark { flex: none; width: 1.5rem; height: 1.5rem; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: var(--pine); color: var(--paper); }
+.audit li.failed .audit-mark { background: var(--oxide); }
+.audit li.failed small { color: var(--oxide); font-weight: 750; }
+@media (prefers-reduced-motion: no-preference) {
+  .audit li { animation: ia-audit .35s ease-out both; }
+}
+@keyframes ia-audit { from { opacity: 0; transform: translateY(6px); } }

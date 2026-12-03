@@ -81,6 +81,8 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | `list_tasks` | lecteur | protocoles du jour |
 | `hq_summary` | lecteur | synthèse QG Star Command |
 | `get_vigilance` | lecteur | vigilance de l'explorateur : statut, score, test de réaction en retard |
+| `get_mission_status`, `list_incidents`, `get_incident_evidence` | lecteur | mission, incidents des robots, preuves d'un incident (reçus, doublons, compte affiché, règle de calcul) |
+| `propose_duplicate_correction` | opérateur | **propose** de corriger un incident compté en double ; le serveur vérifie le doublon et calcule le compte, une personne valide |
 | `raise_alert` | opérateur | **propose** une alerte : elle attend un clic humain sur le cockpit, rien n'est encore levé |
 | `action_status` | opérateur | suit une proposition : en attente, validée (avec le n° d'alerte), refusée, retirée, expirée |
 | `cancel_action` | opérateur | retire une de ses propositions tant qu'elle attend (jamais la valider) |
@@ -104,6 +106,8 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | Bouclier anti-injection | texte écrit par d'autres (alertes, logs) nettoyé ; phrases qui donnent des ordres à l'IA signalées | `mcp_guard.py` |
 | Journal d'activité scellé | tout se voit, sans secret ; chaque ligne porte le SHA-256 de la précédente, une ligne modifiée ou retirée casse la chaîne (`GET /api/mcp/activity/seal`) | `mcp_activity.py` |
 | Interrupteur « Couper la liaison IA » | en un clic (PIN cockpit), toute demande d'IA reçoit `503` jusqu'à ce qu'une personne rétablisse la liaison | `mcp_security.py`, `mcp_review.py` |
+| Anti force brute | 10 clés fausses bloquent l'adresse 5 min (`429`) ; 5 codes PIN faux bloquent les contrôles du cockpit 5 min | `mcp_security.py`, `mcp_review.py` |
+| Audit « Tester les défenses » | le serveur lance 13 attaques réelles contre ses propres défenses (clé inventée, écriture en lecture seule, injection, journal réécrit…) et affiche ce qui tient | `mcp_selftest.py` |
 | Clés jury temporaires | lecture seule, 30 min, révocables, 10 au maximum ; le serveur ne garde que leur empreinte | `mcp_security.py`, `mcp_review.py` |
 
 Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'explorateur le fait, depuis le cockpit.
@@ -127,7 +131,10 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
 5. **Contrôle humain** — dans « Contrôle humain », créer une **clé jury** et la donner à un juré : il branche
    sa propre IA (lecture seule, 30 min). Puis **Couper la liaison IA** : une barrière se pose sur la piste et
    toutes les IA reçoivent un refus. Rétablir. Le journal reste « scellé, aucun événement modifié ».
-6. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
+6. **Preuve par l'attaque** — **Tester les défenses** : 13 attaques, 13 repoussées, affichées une à une. Puis
+   demander à l'IA « les deux signalements de CH2019 sont-ils distincts ? » : elle lit les preuves, propose la
+   correction du doublon (2 → 1), on clique **Valider**. Filet de sécurité : **Rejouer la démo**.
+7. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
 
 ## 6. Tests
 
