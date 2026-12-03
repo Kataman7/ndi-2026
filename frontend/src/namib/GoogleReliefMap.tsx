@@ -1,0 +1,138 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { observation, routeProgress, routes, type ActorId, type Coordinate } from './mission'
+import type { MissionMapProps } from './MissionMap'
+import { actorNames, actors } from './mapActors'
+import { authFailureEvent, latLng, loadMaps, type GoogleMapControls } from './googleMapsLoader'
+
+type Props = MissionMapProps & {
+  apiKey: string
+  suspended?: boolean
+  onReady: () => void
+  onUnavailable: () => void
+}
+
+type Scene = {
+  map: google.maps.maps3d.Map3DElement
+  traveled: google.maps.maps3d.Polyline3DElement
+  remaining: google.maps.maps3d.Polyline3DElement
+  alternate: google.maps.maps3d.Polyline3DElement
+  pins: Map<ActorId, google.maps.maps3d.Marker3DInteractiveElement>
+  sighting: google.maps.maps3d.Marker3DInteractiveElement
+  destination: google.maps.maps3d.Marker3DElement
+  roverTarget: google.maps.maps3d.Marker3DElement
+}
+
+function routeCamera(route: MissionMapProps['route']) {
+  const points = typeof route === 'string' ? routes[route].points : route.points
+  const [startLat, startLng] = points[0]
+  const [endLat, endLng] = points[points.length - 1]
+  return {
+    center: { lat: (startLat + endLat) / 2, lng: (startLng + endLng) / 2, altitude: 800 },
+    tilt: 51, heading: 0, range: 6800,
+  }
+}
+
+export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function GoogleReliefMap(props, controls) {
+  const node = useRef<HTMLDivElement>(null)
+  const scene = useRef<Scene | null>(null)
+  const latest = useRef(props)
+  const [ready, setReady] = useState(false)
+
+  useEffect(() => { latest.current = props }, [props])
+
+  useImperativeHandle(controls, () => ({
+    frame: () => {
+      if (scene.current) Object.assign(scene.current.map, routeCamera(latest.current.route))
+    },
+    zoom: (inward) => {
+      const map = scene.current?.map
+      if (map) map.range = Math.min(22000, Math.max(250, (map.range ?? routeCamera(latest.current.route).range) * (inward ? 0.75 : 1.33)))
+    },
+  }), [])
+
+  useEffect(() => {
+    const container = node.current
+    if (!container) return
+    const lifecycle = new AbortController()
+    const { signal } = lifecycle
+    const unavailable = () => { if (!signal.aborted) latest.current.onUnavailable() }
+    const timeout = window.setTimeout(unavailable, 32000)
+    window.addEventListener(authFailureEvent, unavailable, { signal })
+
+    loadMaps(latest.current.apiKey).then(async () => {
+      const { Map3DElement, Marker3DInteractiveElement, Marker3DElement, Polyline3DElement } =
+        await google.maps.importLibrary('maps3d') as google.maps.Maps3DLibrary
+      if (signal.aborted) return
+
+      const map = new Map3DElement({
+        ...routeCamera(latest.current.route), mode: 'SATELLITE', defaultUIHidden: true,
+      })
+      map.addEventListener('gmp-error', unavailable, { signal })
+      map.addEventListener('gmp-steadychange', function markReady(event) {
+        if (!event.isSteady) return
+        map.removeEventListener('gmp-steadychange', markReady)
+        window.clearTimeout(timeout)
+        setReady(true)
+        latest.current.onReady()
+      }, { signal })
+
+      const line = (strokeColor: string) => new Polyline3DElement({
+        altitudeMode: 'CLAMP_TO_GROUND', strokeColor, strokeWidth: 5, outerColor: '#172e27', outerWidth: 0.45,
+      })
+      const marker = (label: string, onClick: () => void) => {
+        const pin = new Marker3DInteractiveElement({ label, title: label, drawsWhenOccluded: true })
+        pin.addEventListener('gmp-click', onClick, { signal })
+        return pin
+      }
+      const pins = new Map(actors.map((id) => [id, marker(actorNames[id], () => latest.current.onActor(id))]))
+      const traveled = line('#5baa83')
+      const remaining = line('#4687ff')
+      const alternate = line('#ffce85')
+      const sighting = marker('Observation CH2019', () => latest.current.onObservation())
+      const destination = new Marker3DElement({ label: 'Destination' })
+      const roverTarget = new Marker3DElement({ label: 'Objectif robot' })
+      scene.current = { map, traveled, remaining, alternate, pins, sighting, destination, roverTarget }
+      container.append(map)
+    }).catch(unavailable)
+
+    return () => {
+      lifecycle.abort()
+      window.clearTimeout(timeout)
+      container.replaceChildren()
+      scene.current = null
+    }
+  }, [])
+
+  useEffect(() => {
+    const active = scene.current
+    if (!ready || !active) return
+    const { traveled, remaining } = routeProgress(props.route, props.elapsed)
+    const updateLine = (line: google.maps.maps3d.Polyline3DElement, points: Coordinate[]) => {
+      if (points.length < 2) {
+        line.remove()
+        return
+      }
+      line.path = points.map(latLng)
+      if (!line.isConnected) active.map.append(line)
+    }
+    const placePin = (pin: google.maps.maps3d.Marker3DElement, position?: Coordinate) => {
+      if (!position) {
+        pin.remove()
+        return
+      }
+      pin.position = latLng(position)
+      if (!pin.isConnected) active.map.append(pin)
+    }
+    updateLine(active.traveled, traveled)
+    updateLine(active.remaining, remaining)
+    const comparison = props.alternateVisible ? routes['gravel-track'].points : props.comparisonTrack?.points
+    updateLine(active.alternate, comparison ?? [])
+    for (const [id, pin] of active.pins) placePin(pin, props.positions[id])
+    placePin(active.sighting, props.reported ? observation.position : undefined)
+    placePin(active.destination, props.destinationPin)
+    placePin(active.roverTarget, props.roverTarget)
+  }, [ready, props])
+
+  return <div ref={node} className={`namib-google-map namib-relief-map${ready && !props.suspended ? ' is-ready' : ''}`}
+    role="region" aria-hidden={!ready || props.suspended} aria-label="Relief 3D de la mission" lang="fr" />
+})
