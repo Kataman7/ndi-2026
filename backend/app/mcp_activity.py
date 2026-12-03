@@ -53,6 +53,7 @@ class McpActivity(BaseModel):
     refusals: int
     injections_neutralised: int
     by_tool: dict[str, int]
+    by_outcome: dict[str, int]
 
 
 class ActivityLog:
@@ -91,6 +92,7 @@ class ActivityLog:
                 refusals=sum(self._outcomes[o] for o in REFUSALS),
                 injections_neutralised=self._outcomes["injection_neutralisee"],
                 by_tool=dict(self._counts.most_common()),
+                by_outcome=dict(self._outcomes),
             )
 
 
