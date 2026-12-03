@@ -31,7 +31,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
-from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_mock, mcp_planner, mcp_review
+from app import alerts, checklist, mcp_activity, mcp_guard, mcp_guide, mcp_mock, mcp_planner, mcp_review, mcp_selftest
 from app.hq import summary as hq_summary
 from app.mcp_actions import ActionError, get_desk
 from app.mcp_activity import Outcome, get_activity
@@ -183,8 +183,46 @@ def _incidents(_request: Request, _args: dict) -> Any:
     return mcp_mock.mock_incidents()
 
 
-def _incident_evidence(_request: Request, args: dict) -> Any:
-    return mcp_mock.mock_incident_evidence(args["incident_id"])
+def _corrections(request: Request) -> dict[str, int]:
+    """Counts corrected by a person (incident id -> displayed count)."""
+    state = request.app.state
+    if not hasattr(state, "mcp_corrections"):
+        state.mcp_corrections = {}
+    return state.mcp_corrections
+
+
+def _incident_evidence(request: Request, args: dict) -> Any:
+    evidence = mcp_mock.mock_incident_evidence(args["incident_id"])
+    evidence["displayed_count"] = _corrections(request).get(evidence["incident_id"], evidence["received_count"])
+    evidence["calculation_rule"] = (
+        "distinct_count = number of different (robot_id, source_observation_id) pairs among the receipts; "
+        "displayed_count is what the cockpit shows until a person accepts a correction"
+    )
+    return evidence
+
+
+def _propose_correction(request: Request, args: dict) -> ToolResult:
+    """The server checks the duplicate and computes the corrected count itself: the model only names the incident."""
+    state = request.app.state
+    evidence = _incident_evidence(request, args)
+    incident, shown, distinct = evidence["incident_id"], evidence["displayed_count"], evidence["distinct_count"]
+    if distinct >= shown:
+        raise ValueError(f"nothing to correct for {incident}: the displayed count already matches the evidence")
+
+    def run() -> None:
+        _corrections(request)[incident] = distinct
+        state.log.info("incident count corrected", component="mcp", incident=incident, before=shown, after=distinct)
+
+    summary = (
+        f"Corriger l'incident {incident} : {shown} signalements affichés, mais {distinct} observation distincte "
+        "(même observation reçue en double). Le statut reste « non confirmé »."
+    )
+    action = get_desk(request).propose("propose_duplicate_correction", summary, run, state.clock())
+    proposal = {
+        **action.public(),
+        "next_step": "Nothing changed yet: a person must click « Valider » on the cockpit. Follow with action_status.",
+    }
+    return ToolResult(proposal, "confirmation_requise", f"{action.id} : correction de doublon proposée pour {incident}")
 
 
 def _safe_window(request: Request, args: dict) -> Any:
@@ -357,6 +395,15 @@ TOOLS = [
         output_schema=PROPOSAL_OUT,
     ),
     Tool(
+        "propose_duplicate_correction",
+        "PROPOSE to correct an incident whose receipts are duplicates (operator key). The server verifies the "
+        "duplicate and computes the corrected count from the stored evidence; a person validates on the cockpit.",
+        obj({"incident_id": text("Incident identifier from list_incidents", max_length=40)}, ["incident_id"]),
+        _propose_correction,
+        write=True,
+        output_schema=PROPOSAL_OUT,
+    ),
+    Tool(
         "action_status",
         "Status of a proposal: en_attente (waiting for the human), validee (done, with result_ref), refusee, "
         "retiree or expiree.",
@@ -503,6 +550,7 @@ router = APIRouter(tags=["mcp"])
 router.include_router(mcp_activity.router)
 router.include_router(mcp_review.router)
 router.include_router(mcp_review.control)
+router.include_router(mcp_selftest.router)
 
 
 def _rpc_error(code: int, message: str, status: int, id_: Any = None, headers: dict[str, str] | None = None):
@@ -514,8 +562,14 @@ def _gate(request: Request) -> Caller | JSONResponse:
     """HTTP-level checks before reading the JSON-RPC body: the caller, or the refusal to send back."""
     begin = time.perf_counter()
     security = get_security(request)
-    caller = security.authenticate(request.headers.get("authorization"), request.app.state.clock())
+    client = request.client.host if request.client else "?"
     anonymous = Caller("inconnu")
+    if security.bad_keys.blocked(client):
+        _record(request, "http", anonymous, "trop_de_requetes", begin, "trop de clés fausses : adresse bloquée 5 min")
+        return _rpc_error(-32029, "too many wrong keys, locked out for 5 minutes", 429, headers={"Retry-After": "300"})
+    caller = security.authenticate(request.headers.get("authorization"), request.app.state.clock())
+    if caller is None and request.headers.get("authorization"):
+        security.bad_keys.hit(client)
     if int(request.headers.get("content-length") or 0) > MAX_BODY_BYTES:
         return _rpc_error(-32600, "request too large", 413)
     if not security.origin_allowed(request.headers.get("origin"), request.headers.get("host")):
@@ -528,7 +582,6 @@ def _gate(request: Request) -> Caller | JSONResponse:
         _record(request, "http", anonymous, "non_authentifie", begin)
         challenge = {"WWW-Authenticate": 'Bearer realm="namib-mcp"'}
         return _rpc_error(-32001, "unauthorized: missing or invalid bearer key", 401, headers=challenge)
-    client = request.client.host if request.client else "?"
     if not security.limiter.allow(f"{caller.scope}:{client}"):
         _record(request, "http", caller, "trop_de_requetes", begin)
         return _rpc_error(-32029, "too many requests, slow down", 429, headers={"Retry-After": "30"})

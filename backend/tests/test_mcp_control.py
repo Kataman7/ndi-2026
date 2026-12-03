@@ -249,7 +249,14 @@ def test_sealed_log_can_be_downloaded_and_checked_offline(client):
 def test_tools_declare_and_honour_their_output_schema(secured, client):
     tools = {t["name"]: t for t in rpc(client, "tools/list", key=OPERATOR_KEY)["result"]["tools"]}
     declared = {name for name, t in tools.items() if "outputSchema" in t}
-    assert declared == {"find_safe_window", "get_vigilance", "raise_alert", "action_status", "cancel_action"}
+    assert declared == {
+        "find_safe_window",
+        "get_vigilance",
+        "raise_alert",
+        "propose_duplicate_correction",
+        "action_status",
+        "cancel_action",
+    }
     window = call(client, "find_safe_window", {"duration_h": 2}, key=OPERATOR_KEY)["structuredContent"]
     validate(tools["find_safe_window"]["outputSchema"], window)
     validate(
@@ -261,3 +268,90 @@ def test_tools_declare_and_honour_their_output_schema(secured, client):
     validate(tools["action_status"]["outputSchema"], status)
     withdrawn = call(client, "cancel_action", {"action_id": proposal["id"]}, key=OPERATOR_KEY)["structuredContent"]
     validate(tools["cancel_action"]["outputSchema"], withdrawn)
+
+
+# ---------- brute force ----------
+
+
+def test_wrong_keys_lock_the_address_out(secured, client):
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    for _ in range(10):
+        assert client.post("/mcp", json=ping, headers={"Authorization": "Bearer nope"}).status_code == 401
+    locked = client.post("/mcp", json=ping, headers={"Authorization": f"Bearer {OPERATOR_KEY}"})
+    assert locked.status_code == 429
+    assert locked.headers["retry-after"] == "300"
+    assert "clés fausses" in feed(client)["events"][0]["detail"]
+
+
+def test_a_missing_key_is_not_counted_as_an_attack(secured, client):
+    ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+    for _ in range(12):
+        assert client.post("/mcp", json=ping).status_code == 401
+    assert rpc(client, "ping", key=OPERATOR_KEY)["result"] == {}
+
+
+def test_wrong_pins_lock_the_cockpit_controls(secured, client):
+    for _ in range(5):
+        assert client.post("/api/mcp/control/jury-keys", headers={"X-Cockpit-Pin": "0000"}).status_code == 403
+    assert client.post("/api/mcp/control/jury-keys", headers=HUMAN).status_code == 429
+    assert feed(client)["events"][0]["detail"] == "5 codes PIN faux : blocage 5 min"
+
+
+# ---------- self-test of the defences ----------
+
+
+def test_selftest_runs_real_attacks_and_everything_holds(secured, client, app):
+    assert client.post("/api/mcp/control/selftest").status_code == 403
+    result = client.post("/api/mcp/control/selftest", headers=HUMAN).json()
+    assert result["total"] == 13
+    assert result["held"] == 13, [c for c in result["checks"] if not c["held"]]
+    assert app.state.alerts.list() == []
+    events = feed(client)["events"]
+    assert events[0]["detail"] == "13/13 attaques repoussées"
+    assert (events[1]["name"], events[1]["outcome"], events[1]["caller"]) == ("raise_alert", "refuse", "autotest")
+    assert client.get("/api/mcp/activity/seal").json()["intact"] is True
+
+
+def test_selftest_reports_a_real_weakness(secured, client, app):
+    call(client, "get_cockpit", key=OPERATOR_KEY)
+    app.state.mcp_activity._events[0].detail = "réécrit"
+    result = client.post("/api/mcp/control/selftest", headers=HUMAN).json()
+    failed = [c["attack"] for c in result["checks"] if not c["held"]]
+    assert failed == ["Modifier le vrai journal"]
+    assert feed(client)["events"][0]["outcome"] == "erreur"
+
+
+def test_selftest_in_demo_mode(app, client):
+    app.state.cockpit_pin = PIN
+    assert client.post("/api/mcp/control/selftest", headers=HUMAN).json()["held"] == 13
+
+
+# ---------- duplicate correction ----------
+
+
+def test_duplicate_correction_is_proposed_then_applied_by_a_person(secured, client):
+    before = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
+    assert (before["received_count"], before["distinct_count"], before["displayed_count"]) == (2, 1, 2)
+    assert "source_observation_id" in before["calculation_rule"]
+    proposal = payload(call(client, "propose_duplicate_correction", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
+    assert proposal["status"] == "en_attente"
+    assert "2 signalements affichés, mais 1 observation distincte" in proposal["summary"]
+    still = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
+    assert still["displayed_count"] == 2
+    done = client.post(f"/api/mcp/actions/{proposal['id']}/decision", json={"decision": "valider"}, headers=HUMAN)
+    assert done.json()["status"] == "validee"
+    after = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
+    assert (after["displayed_count"], after["received_count"], after["status"]) == (1, 2, "unconfirmed")
+    again = call(client, "propose_duplicate_correction", {"incident_id": "inc-001"}, key=OPERATOR_KEY)
+    assert again["isError"] is True
+    assert "nothing to correct" in again["content"][0]["text"]
+
+
+def test_duplicate_correction_needs_the_operator_key_and_a_known_incident(secured, client):
+    key = new_jury_key(client)["key"]
+    refused = rpc(
+        client, "tools/call", {"name": "propose_duplicate_correction", "arguments": {"incident_id": "inc-001"}}, key=key
+    )
+    assert refused["error"]["code"] == -32003
+    unknown = call(client, "propose_duplicate_correction", {"incident_id": "inc-404"}, key=OPERATOR_KEY)
+    assert unknown["isError"] is True
