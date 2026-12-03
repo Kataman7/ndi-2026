@@ -87,6 +87,8 @@ jobs:
             -Dsonar.organization=ndi-2026-khaliha-ala-claude
             -Dsonar.projectKey=ndi-2026-khaliha-ala-claude_ndi-2026
             -Dsonar.sources=.
+            -Dsonar.tests=backend/tests,frontend/src
+            -Dsonar.test.inclusions=backend/tests/**/*,frontend/src/test/**/*,frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx
             -Dsonar.python.version=3.12
             -Dsonar.python.coverage.reportPaths=${{ runner.temp }}/sonar-reports/coverage-backend/coverage.xml
             -Dsonar.javascript.lcov.reportPaths=${{ runner.temp }}/sonar-reports/coverage-frontend/lcov.info

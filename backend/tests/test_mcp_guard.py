@@ -34,7 +34,7 @@ def test_scan_leaves_normal_data_alone():
 
 
 def test_sanitize_removes_control_characters_and_truncates():
-    clean = mcp_guard.sanitize({"a": ["ok\x1b[31m‮", "x" * 900], "b": 2})
+    clean = mcp_guard.sanitize({"a": ["ok\x1b[31m\u202e", "x" * 900], "b": 2})
     assert clean["a"][0] == "ok[31m"
     assert len(clean["a"][1]) == mcp_guard.MAX_STRING
     assert clean["b"] == 2

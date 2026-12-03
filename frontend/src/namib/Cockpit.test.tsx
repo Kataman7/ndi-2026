@@ -108,3 +108,54 @@ it('switches basemaps and expands the phone map without changing the mission', (
   expect(container.querySelector('.namib-map-shell.is-expanded')).toBeNull()
   expect(screen.getByRole('heading', { name: 'Sesriem Canyon' })).toBeTruthy()
 })
+
+it('keeps manual map navigation available while following on a narrow screen', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(390)
+  render(<Cockpit />)
+  const map = screen.getByRole('region', { name: 'Interactive expedition map' })
+  const follow = screen.getByRole('button', { name: 'Follow explorer' })
+
+  click('Follow explorer')
+  fireEvent.keyDown(map, { key: 'Tab' })
+  expect(follow.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.keyDown(map, { key: 'ArrowRight' })
+  expect(follow.getAttribute('aria-pressed')).toBe('false')
+
+  click('Follow explorer')
+  const left = { clientX: 130, clientY: 200 }
+  const right = { clientX: 220, clientY: 200 }
+  fireEvent.touchStart(map, { touches: [left] })
+  expect(follow.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.touchStart(map, { touches: [left, right] })
+  expect(follow.getAttribute('aria-pressed')).toBe('false')
+
+  click('Follow explorer')
+  click('Follow explorer')
+  expect(follow.getAttribute('aria-pressed')).toBe('false')
+})
+
+it('lets base camp and the field revisit the same observation', () => {
+  render(<Cockpit />)
+  fireEvent.click(screen.getByRole('link', { name: 'Skip to mission controls' }))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Mission controls' }))
+  fireEvent.click(screen.getByTitle('CH2019'))
+  expect(screen.getByText('−71 dBm')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: 'Open latest observation' })).toBeNull()
+  click('Back to mission')
+
+  prepare()
+  click('Start mission')
+  act(() => { vi.advanceTimersByTime(timing.observation) })
+  click('Base camp')
+  expect(screen.getByText('1 unconfirmed')).toBeTruthy()
+  click('Possible snake ahead')
+  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+
+  click('Field')
+  fireEvent.click(screen.getByTitle('CH2019'))
+  click('Open latest observation')
+  expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
+  click('Back to mission')
+  fireEvent.click(screen.getByTitle('Open scout observation'))
+  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+})

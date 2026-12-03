@@ -40,3 +40,13 @@ The staging branch is `develop`. The normal CI runs backend, frontend and Docker
 4. Recheck the Toyota gate on `main` independently. The known `S7637` finding on the organizer's workflow can still keep the overall gate red even when a PR passes its new-code check.
 
 [GitHub branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/managing-a-branch-protection-rule) · [SonarQube Cloud PR analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/pull-request-analysis)
+
+## Promotion PR #10 recovery
+
+The first promotion scan ran on `09a9249`. Sonar reported new coverage of 69.5% and Security C. Component metrics showed test files as executable application lines, and S6389 pointed to the literal bidi character in the sanitizer fixture.
+
+- Classify pytest and Vitest tests as test sources while retaining the whole analysis scope. Make the sanitizer fixture use a Python Unicode escape and keep its assertions.
+- Use actual uncovered application behavior to choose additional regression tests. Compare reports and verify the promoted commit's hosted gate before calling it green. Stage through a PR into `develop` and let the existing promotion PR rerun. Main merge remains with Firas.
+- Validation checkpoint. CI classification and test code only. Verify actionlint, repo lint, pytest with Cobertura, Vitest with LCOV, production build and the live promotion gate. The Toyota caller and quality thresholds remain the contest baseline. No deployment is needed for this change.
+
+Local verification passed with actionlint, 174 pytest tests, 58 Vitest tests and the production build. Pytest reported 99% combined statement and branch coverage, and Vitest measured 99.03% of frontend lines. New cockpit tests cover keyboard and touch control handoff and reopening the same scout result from base camp and the field. CI reanalysis is the authority for the promotion score.
