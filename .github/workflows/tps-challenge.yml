@@ -1,0 +1,17 @@
+name: "TPS Challenge — Appel de l'usine qualité"
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: read
+jobs:
+  tps-challenge:
+    uses: Haingue/nuitdelinfo2026/.github/workflows/quality.yml@v1
+    with:
+      team-name: "Claude خليها على"
+      identity-hash: "f25312bbfa4601534b912c1501b6b1f5c37b046fae63162d649767d882f77e4b"
+      sonar-org: "ndi-2026-khaliha-ala-claude_ndi-2026"
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
