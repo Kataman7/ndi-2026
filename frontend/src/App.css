@@ -90,3 +90,14 @@ fieldset { border: 1px solid var(--border); border-radius: 8px; display: grid; g
 .badge { font-size: .75rem; padding: .1rem .5rem; border-radius: 999px; border: 1px solid var(--border); }
 .badge-lecture { background: var(--ok-bg); border-color: var(--ok); }
 .badge-operateur { background: var(--warn-bg); border-color: var(--warn); }
+
+/* Proposals from the assistant: impossible to miss, two big buttons */
+.proposals { display: grid; gap: .5rem; padding: .6rem 1rem; background: var(--card); border-left: 6px solid var(--accent); border-bottom: 2px solid var(--accent); }
+.inline-proposals { border: 2px solid var(--accent); border-radius: 10px; }
+.proposal { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .5rem 1rem; }
+.proposal p { margin: 0; flex: 1 1 18rem; }
+.proposal .actions { margin: 0; }
+.decided { margin-top: .75rem; }
+.jury { margin: 1rem 0; }
+.jury summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.snippet pre { overflow-x: auto; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: .6rem; font-size: .8rem; }
