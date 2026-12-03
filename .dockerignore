@@ -1,0 +1,6 @@
+**/node_modules
+**/.git
+backend/web/dist/*
+!backend/web/dist/.gitkeep
+**/coverage.out
+*.md

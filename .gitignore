@@ -1,0 +1,13 @@
+node_modules/
+backend/web/dist/*
+!backend/web/dist/.gitkeep
+coverage.out
+coverage.html
+/bin/
+.env
+.env.*
+!.env.example
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
