@@ -1,8 +1,18 @@
 @import '@fontsource-variable/manrope';
 @import '@fontsource-variable/fraunces/soft.css';
 
-/* Liaison IA: an afternoon in the Namib by day, a desert night in dark mode. */
+/* Liaison IA. Page colours follow light / dark mode; the scene follows the real hour in Sesriem. */
 .ia-room {
+  --paper: #fdf6ea;
+  --ink: #3a2314;
+  --muted: #7a5a44;
+  --pine: #3e5f2f;
+  --sage: #f6e6cc;
+  --line: #ead6b8;
+  --oxide: #b03a1e;
+  --amber: #b45f0c;
+  --amber-bg: #fbe5c4;
+  /* scene, by day */
   --sky-top: #fde9cc;
   --sky-bottom: #f7c393;
   --sun: #f0913f;
@@ -15,15 +25,11 @@
   --cactus-light: #93b46c;
   --bloom: #e5546c;
   --rock: #8c6a52;
-  --paper: #fdf6ea;
-  --ink: #3a2314;
-  --muted: #7a5a44;
-  --pine: #3e5f2f;
-  --sage: #f6e6cc;
-  --line: #ead6b8;
-  --oxide: #b03a1e;
-  --amber: #b45f0c;
-  --amber-bg: #fbe5c4;
+  --tent: #e7dccb;
+  --streak: #fff4e0;
+  --storm: #d9a066;
+  --trail-ink: var(--ink);
+  --trail-muted: var(--muted);
   margin: -1rem calc(50% - 50vw) 0;
   padding: 0 max(1.5rem, calc(50vw - 480px)) 3.5rem;
   background: var(--paper);
@@ -32,18 +38,6 @@
 }
 @media (prefers-color-scheme: dark) {
   .ia-room {
-    --sky-top: #0f1029;
-    --sky-bottom: #3a2b52;
-    --sun: #f3e7c6;
-    --dune-4: #4a3550;
-    --dune-3: #5b3f4f;
-    --dune-2: #6b4a4c;
-    --sand: #2b2129;
-    --ripple: #7d5c5c;
-    --cactus: #2f4a2c;
-    --cactus-light: #4f7046;
-    --bloom: #b9465a;
-    --rock: #3d2e33;
     --paper: #171319;
     --ink: #f1e6d6;
     --muted: #bba78f;
@@ -53,7 +47,24 @@
     --oxide: #ff8a6e;
     --amber: #f6b25c;
     --amber-bg: #3a2a12;
+    --trail-ink: #3a2314;
+    --trail-muted: #7a5a44;
   }
+}
+.ia-room[data-phase='aube'] {
+  --sky-top: #f4cfe0; --sky-bottom: #fcc79c; --sun: #f7a25c;
+  --dune-4: #eab792; --dune-3: #dc9672; --dune-2: #c9805f; --sand: #efcfa8; --ripple: #f8dcc6;
+}
+.ia-room[data-phase='crepuscule'] {
+  --sky-top: #6d3d74; --sky-bottom: #f2915e; --sun: #ff7a3d;
+  --dune-4: #cf7a55; --dune-3: #b55e49; --dune-2: #9a4b44; --sand: #dca476; --ripple: #eaa982;
+  --cactus: #3f5a34; --rock: #6b4638;
+}
+.ia-room[data-phase='nuit'] {
+  --sky-top: #0f1029; --sky-bottom: #3a2b52; --sun: #f3e7c6;
+  --dune-4: #4a3550; --dune-3: #5b3f4f; --dune-2: #6b4a4c; --sand: #2b2129; --ripple: #7d5c5c;
+  --cactus: #2f4a2c; --cactus-light: #4f7046; --bloom: #b9465a; --rock: #3d2e33; --tent: #8d7f74;
+  --streak: #b9a7c4; --storm: #5a4250; --trail-ink: #f1e6d6; --trail-muted: #bba78f;
 }
 
 /* Hero: the scene, with the title in the sky */
@@ -62,11 +73,19 @@
   margin: 0 calc(-1 * max(1.5rem, calc(50vw - 480px)));
   background: linear-gradient(var(--sky-top), var(--sky-bottom));
 }
+.ia-room[data-phase='nuit'] .ia-hero-text, .ia-room[data-phase='crepuscule'] .ia-hero-text { color: #fbf1e2; }
+.ia-room[data-phase='nuit'] .ia-hero-text .ia-lede, .ia-room[data-phase='crepuscule'] .ia-hero-text .ia-lede { color: #fbf1e2; opacity: .92; }
+.ia-room[data-phase='nuit'] .ia-hero-text .ia-mode, .ia-room[data-phase='crepuscule'] .ia-hero-text .ia-mode { background: #ffffff22; color: #fbf1e2; }
 .desert { position: absolute; inset: 0; width: 100%; height: 100%; }
 .desert .stars { fill: #fff8e6; opacity: 0; }
-.desert .sun { fill: var(--sun); }
-.desert .sun-halo { fill: var(--sun); opacity: .22; transform-origin: 930px 118px; }
+.ia-room[data-phase='nuit'] .desert .stars { opacity: 1; }
+.desert .sky-body { transition: transform 2s ease; }
+.desert .sky-body .disc { fill: var(--sun); }
+.desert .sky-body .halo { fill: var(--sun); opacity: .22; }
+.desert .sky-body.is-lune .halo { opacity: .08; }
+.desert .sky-body .crater { fill: #d9cba6; opacity: .7; }
 .desert .birds { fill: none; stroke: var(--ink); stroke-width: 2.2; stroke-linecap: round; opacity: .45; }
+.ia-room[data-phase='nuit'] .desert .birds { opacity: 0; }
 .desert .dune-4 { fill: var(--dune-4); }
 .desert .dune-3 { fill: var(--dune-3); }
 .desert .dune-2 { fill: var(--dune-2); }
@@ -79,15 +98,78 @@
 .desert .pear ellipse { fill: var(--cactus); stroke: var(--cactus-light); stroke-width: 2; }
 .desert .bloom { fill: var(--bloom); }
 .desert .grass { fill: none; stroke: var(--rock); stroke-width: 2; stroke-linecap: round; opacity: .7; }
-@media (prefers-color-scheme: dark) {
-  .desert .stars { opacity: .9; }
-  .desert .sun-halo { opacity: .1; }
-  .desert .birds { opacity: 0; }
-}
+
+/* Camp, explorer, robots: flat, in the scene's own style */
+.desert .tent { fill: var(--tent); stroke: var(--rock); stroke-width: 2; stroke-linejoin: round; }
+.desert .tent-door { fill: var(--rock); opacity: .55; }
+.desert .pole, .desert .antenna, .desert .mast { stroke: #4b3b33; stroke-width: 2.5; stroke-linecap: round; }
+.desert .flag { fill: var(--oxide); transform-box: fill-box; transform-origin: left center; }
+.desert .leg { stroke: #3b3532; stroke-width: 4; stroke-linecap: round; transform-box: fill-box; transform-origin: top center; }
+.desert .pack { fill: #3f5f4f; }
+.desert .jacket { fill: #d9622b; }
+.desert .face { fill: #e2b48c; }
+.desert .hat { fill: #c9b48a; stroke: #8a7552; stroke-width: 2; stroke-linecap: round; }
+.desert .hull { fill: #ece7dc; stroke: #4b4b4b; stroke-width: 1.5; }
+.desert .cargo { fill: #b08a5a; stroke: #6d5233; stroke-width: 1.5; }
+.desert .beacon { fill: #f6b25c; }
+.desert .wheel circle, .desert .tyre { fill: #2f2f2f; }
+.desert .wheel path { stroke: #9a9a9a; stroke-width: 2; }
+.desert .wheel { transform-box: fill-box; transform-origin: center; }
+.desert .camera { fill: #333; }
+.desert .eye { fill: #7ee0ff; }
+.desert .scout.is-alert .eye { fill: #ff4b3a; }
+.desert .snake { fill: none; stroke: #6b5a2a; stroke-width: 3.5; stroke-linecap: round; }
+.desert .caravan-move, .desert .patrol-move { transform-box: fill-box; transform-origin: center; }
+
+/* Wind: streaks of sand at the measured speed; a haze when the sensors report a sandstorm */
+.desert .wind path { stroke: var(--streak); stroke-width: 2.5; stroke-linecap: round; opacity: 0; }
+.desert .wind.is-storm path { stroke: var(--storm); stroke-width: 4; }
+.desert .haze { fill: var(--storm); opacity: .35; }
+
 @media (prefers-reduced-motion: no-preference) {
-  .desert .sun-halo { animation: ia-heat 7s ease-in-out infinite; }
+  .desert .wind path { opacity: .55; animation: ia-wind var(--wind-s, 6s) linear infinite; }
+  .desert .stars circle { animation: ia-twinkle 3.2s ease-in-out infinite alternate; }
+  .desert .sky-body.is-soleil .halo { animation: ia-heat 7s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+  .desert .birds { animation: ia-birds 70s ease-in-out infinite alternate; }
+  .desert .flag { animation: ia-flag 1.1s ease-in-out infinite alternate; }
+  .desert .beacon, .desert .scout.is-alert .eye { animation: ia-blink 1.2s steps(2, jump-none) infinite; }
+  .desert .patrol-move { animation: ia-patrol 18s ease-in-out infinite; }
+  .desert .caravan.is-walking .caravan-move { animation: ia-trek 46s linear infinite; }
+  .desert .caravan.is-walking .leg-l { animation: ia-stride .7s ease-in-out infinite alternate; }
+  .desert .caravan.is-walking .leg-r { animation: ia-stride .7s ease-in-out infinite alternate-reverse; }
+  .desert .caravan.is-walking .wheel { animation: ia-spin 1.4s linear infinite; }
+  .desert .patrol-move .tyre { animation: none; }
+  .desert .haze { animation: ia-haze 4s ease-in-out infinite alternate; }
 }
+@keyframes ia-wind { from { transform: translateX(-200px); } to { transform: translateX(1400px); } }
+@keyframes ia-twinkle { from { opacity: .35; } to { opacity: 1; } }
 @keyframes ia-heat { 50% { transform: scale(1.12); opacity: .1; } }
+@keyframes ia-birds { from { transform: translate(1080px, 70px); } to { transform: translate(640px, 110px); } }
+@keyframes ia-flag { to { transform: skewY(8deg) scaleX(.85); } }
+@keyframes ia-blink { 50% { opacity: .15; } }
+@keyframes ia-stride { from { transform: rotate(-16deg); } to { transform: rotate(16deg); } }
+@keyframes ia-spin { to { transform: rotate(360deg); } }
+@keyframes ia-patrol {
+  0%, 8% { transform: translateX(0) scaleX(1); }
+  45% { transform: translateX(150px) scaleX(1); }
+  50% { transform: translateX(150px) scaleX(-1); }
+  92% { transform: translateX(0) scaleX(-1); }
+  100% { transform: translateX(0) scaleX(1); }
+}
+@keyframes ia-trek {
+  0% { transform: translateX(0) scaleX(1); }
+  49.9% { transform: translateX(300px) scaleX(1); }
+  50% { transform: translateX(300px) scaleX(-1); }
+  99.9% { transform: translateX(0) scaleX(-1); }
+  100% { transform: translateX(0) scaleX(1); }
+}
+@keyframes ia-haze { from { opacity: .25; } to { opacity: .5; } }
+
+/* Live facts under the title: what the scene shows, in words */
+.ia-facts { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; padding: 0; list-style: none; }
+.ia-facts li { padding: .25rem .7rem; border-radius: 99px; background: #ffffff66; font-size: .85rem; font-weight: 750; }
+.ia-facts li.is-storm { background: var(--oxide); color: #fffaf0; }
+.ia-room[data-phase='nuit'] .ia-facts li, .ia-room[data-phase='crepuscule'] .ia-facts li { background: #ffffff1f; }
 
 .ia-hero-text { position: relative; z-index: 1; order: -1; max-width: 40rem; padding: 2.5rem 0 0 max(1.5rem, calc(50vw - 480px)); box-sizing: content-box; }
 .ia-hero-text .ia-lede { color: var(--ink); opacity: .85; }
@@ -110,12 +192,14 @@
 .ia-lede { margin: .75rem 0 0; color: var(--muted); font-size: 1.05rem; }
 
 /* The line of defense: the one memorable thing on the page */
-.ia-trail { margin: -1px calc(-1 * max(1.5rem, calc(50vw - 480px))); padding: .5rem max(1.5rem, calc(50vw - 480px)) 1.75rem; background: var(--sand); }
+.ia-trail { margin: -1px calc(-1 * max(1.5rem, calc(50vw - 480px))); padding: .5rem max(1.5rem, calc(50vw - 480px)) 1.75rem; background: var(--sand); color: var(--trail-ink); }
+.ia-trail .ridge-count { color: var(--trail-muted); }
+.ia-trail .error { color: var(--oxide); }
 .ridge { margin: 0; }
 .ridge-track { position: relative; margin: 0 2.5rem; padding-top: 8px; }
 .ridge-line {
   position: absolute; left: 0; right: 0; top: 18px; height: 4px; border-radius: 4px;
-  background: repeating-linear-gradient(90deg, var(--rock) 0 12px, transparent 12px 19px); opacity: .55;
+  background: repeating-linear-gradient(90deg, var(--trail-muted) 0 12px, transparent 12px 19px); opacity: .55;
 }
 .ridge-stops { list-style: none; margin: 0; padding: 0; position: relative; height: 5.6rem; }
 .ridge-stop {
@@ -206,7 +290,7 @@
   .ridge-track { margin: 0; padding: 0; }
   .ridge-line {
     left: 10px; right: auto; top: 0; bottom: 0; width: 4px; height: auto;
-    background: repeating-linear-gradient(180deg, var(--rock) 0 12px, transparent 12px 19px);
+    background: repeating-linear-gradient(180deg, var(--trail-muted) 0 12px, transparent 12px 19px);
   }
   .ridge-stops { height: auto; display: grid; grid-auto-rows: 2.75rem; }
   .ridge-stop {

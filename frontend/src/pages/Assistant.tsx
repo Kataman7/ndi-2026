@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
@@ -7,6 +7,7 @@ import { HumanControls } from './ia/HumanControls'
 import { journey } from './ia/gates'
 import './ia/ia.css'
 import { Ridge } from './ia/Ridge'
+import { localTime, namibHour, phase, windSeconds } from './ia/scene'
 
 const CALLERS: Record<string, string> = {
   operateur: 'clé opérateur',
@@ -141,16 +142,30 @@ function JuryMode({ endpoint }: { endpoint: string }) {
   )
 }
 
+// The scene's clock: the server's simulated time when known, this device's clock otherwise.
+function useNamibHour(serverTime: string | undefined): number {
+  const [now, setNow] = useState(() => new Date().toISOString())
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date().toISOString()), 60_000)
+    return () => clearInterval(t)
+  }, [])
+  return namibHour(serverTime ?? now)
+}
+
 // « IA qu'à demander »: every assistant request crosses the line of defense, in plain sight.
 export function Assistant() {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
   const { data: info, refresh: refreshInfo } = usePoll(api.mcpInfo, 5000)
+  const { data: snap } = usePoll(api.cockpit, 10_000)
   const endpoint = `${location.origin}/mcp`
+  const hour = useNamibHour(snap?.time)
+  const env = snap?.environment
+  const wind = { '--wind-s': `${windSeconds(env?.wind_kmh ?? 15)}s` } as CSSProperties
 
   return (
-    <section className="ia-room">
+    <section className="ia-room" data-phase={phase(hour)} style={wind}>
       <header className="ia-hero">
-        <Desert />
+        <Desert hour={hour} snap={snap} />
         <div className="ia-hero-text">
           <div className="ia-head">
             <h1>Liaison IA</h1>
@@ -160,6 +175,13 @@ export function Assistant() {
               </p>
             )}
           </div>
+          <ul className="ia-facts" aria-label="Le Namib en ce moment">
+            <li>Sesriem, {localTime(hour)}</li>
+            {env && <li>{Math.round(env.air_temp_c)} °C</li>}
+            {env && <li>Vent {Math.round(env.wind_kmh)} km/h</li>}
+            {env?.sandstorm && <li className="is-storm">Tempête de sable</li>}
+            {snap && <li>{snap.vitals.activity === 'marche' ? "L'explorateur marche" : "L'explorateur est au camp"}</li>}
+          </ul>
           <p className="ia-lede">
             Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et
             rien ne s'écrit sans votre clic sur « Valider ».
