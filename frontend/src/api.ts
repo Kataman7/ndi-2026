@@ -122,7 +122,7 @@ export const api = {
   evaluateAlerts: () => post<Alert[]>('/api/alerts/evaluate'),
 
   tasks: () => req<Task[]>('/api/tasks'),
-  completeTask: (id: string) => post<Task>(`/api/tasks/${encodeURIComponent(id)}/done`),
+  completeTask: (id: string) => post<Task>('/api/tasks/done', { task_id: id }),
   equipment: () => req<Equipment[]>('/api/equipment'),
   checkSortie: (data: SortieIn) => post<SortieCheck>('/api/sortie/check', data),
 

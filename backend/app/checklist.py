@@ -47,6 +47,10 @@ class BatteryUpdate(BaseModel):
     battery_pct: int = Field(ge=0, le=100)
 
 
+class TaskDone(BaseModel):
+    task_id: str = Field(min_length=1, max_length=40)
+
+
 class SortieIn(BaseModel):
     duration_h: float = Field(gt=0, le=96)
     mode: Literal["pied", "robot"] = "pied"
@@ -179,8 +183,9 @@ def list_tasks(store: Store, now: Now) -> list[TaskView]:
     return [TaskView(**t.model_dump(), due=is_due(t, at)) for t in store.tasks.values()]
 
 
-@router.post("/tasks/{task_id}/done")
-def complete_task(task_id: str, store: Store, now: Now, log: Log) -> TaskView:
+@router.post("/tasks/done")
+def complete_task(data: TaskDone, store: Store, now: Now, log: Log) -> TaskView:
+    task_id = data.task_id
     with store.lock:
         task = store.tasks.get(task_id)
         if task is None:

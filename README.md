@@ -58,7 +58,7 @@ Socle commun :
 | GET/POST | `/api/alerts` | alertes (`?active_only=true`) / en lever une |
 | POST | `/api/alerts/evaluate` | appliquer les règles aux capteurs actuels |
 | POST | `/api/alerts/{id}/ack` | acquitter |
-| GET | `/api/tasks` · POST `/api/tasks/{id}/done` | protocoles de mission |
+| GET | `/api/tasks` · POST `/api/tasks/done` `{task_id}` | protocoles de mission |
 | GET | `/api/equipment` · PATCH `/api/equipment/{id}` | matériel et batteries |
 | POST | `/api/sortie/check` | prêt à partir ? manquants, batteries, eau, poids |
 | GET | `/api/vigilance` · POST `/api/vigilance/tests` | tests de réaction |

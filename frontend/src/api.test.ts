@@ -41,10 +41,10 @@ describe('api client', () => {
   it('handles the checklist', async () => {
     const spy = mockFetch(() => ({ body: {} }))
     await api.tasks()
-    await api.completeTask('bilan santé')
+    await api.completeTask('bilan-sante')
     await api.equipment()
     await api.checkSortie({ duration_h: 2, mode: 'pied', packed: ['radio'], water_l: 2 })
-    expect(call(spy, 1)).toMatchObject({ url: '/api/tasks/bilan%20sant%C3%A9/done', method: 'POST' })
+    expect(call(spy, 1)).toEqual({ url: '/api/tasks/done', method: 'POST', body: { task_id: 'bilan-sante' } })
     expect(call(spy, 2).url).toBe('/api/equipment')
     expect(call(spy, 3).body).toEqual({ duration_h: 2, mode: 'pied', packed: ['radio'], water_l: 2 })
   })
