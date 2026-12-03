@@ -12,16 +12,16 @@ s'affiche en direct sur la page **IA** du site (`#/ia`).
 
 ## 1. Lancer avec des clés
 
-Sans clé, le serveur fonctionne en **mode démo, lecture seule**. Pour la vraie démo, créer deux clés
+Sans clé, le serveur fonctionne en **mode démo, lecture seule**. Pour la vraie démo, créer des secrets distincts
 (jamais dans le dépôt) :
 
 ```bash
-python3 -c "import secrets; print(secrets.token_hex(24))"   # une fois pour chaque clé
+python3 -c "import secrets; print(secrets.token_hex(24))"   # une fois pour chaque secret
 
 export NAMIB_MCP_READER_TOKEN=...      # clé lecteur : lit tout, n'écrit rien
 export NAMIB_MCP_OPERATOR_TOKEN=...    # clé opérateur : peut aussi proposer une alerte et lire les logs
 export NAMIB_MCP_ALLOWED_ORIGINS=https://jury.example   # optionnel : sites web autorisés en plus du nôtre
-export NAMIB_COCKPIT_PIN=...           # secret distinct des clés MCP, requis pour Valider / Refuser
+export NAMIB_COCKPIT_PIN=...           # secret distinct d'au moins 16 caractères, requis pour Valider / Refuser
 make dev
 ```
 

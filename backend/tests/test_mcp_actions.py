@@ -100,16 +100,16 @@ def test_proposals_expire(client, app, clock, operator):
 
 
 def test_cockpit_pin(client, app, operator):
-    app.state.cockpit_pin = "4821"
+    app.state.cockpit_pin = COCKPIT_PIN
     action_id = propose(client, operator)["id"]
     assert client.get("/api/mcp/actions").json()["pin_required"] is True
     assert decide(client, action_id, headers={}).status_code == 403
     assert decide(client, action_id, headers={"X-Cockpit-Pin": OPERATOR_KEY}).status_code == 403
     assert app.state.alerts.list() == []
-    assert decide(client, action_id, headers={"X-Cockpit-Pin": "4821"}).status_code == 200
+    assert decide(client, action_id, headers={"X-Cockpit-Pin": COCKPIT_PIN}).status_code == 200
 
 
-@pytest.mark.parametrize("pin", ["", OPERATOR_KEY])
+@pytest.mark.parametrize("pin", ["", "4821", OPERATOR_KEY])
 def test_approval_fails_closed_without_an_independent_pin(client, app, operator, pin):
     app.state.cockpit_pin = pin
     action_id = propose(client, operator)["id"]

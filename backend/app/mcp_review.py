@@ -25,6 +25,7 @@ from app.mcp_activity import get_activity
 from app.mcp_security import ANONYMOUS, get_security
 
 PIN_ENV = "NAMIB_COCKPIT_PIN"
+MIN_PIN_LENGTH = 16
 HUMAN = "humain"
 
 router = APIRouter(prefix="/api/mcp/actions", tags=["mcp"])
@@ -80,8 +81,8 @@ def decide(
     if not _same_site(request):
         raise HTTPException(403, "request from another site")
     pin = _pin(request)
-    if not pin:
-        raise HTTPException(503, "cockpit approval requires NAMIB_COCKPIT_PIN")
+    if len(pin) < MIN_PIN_LENGTH:
+        raise HTTPException(503, "cockpit approval requires NAMIB_COCKPIT_PIN of at least 16 characters")
     matching_key = get_security(request).authenticate(f"Bearer {pin}")
     if matching_key is not None and matching_key.scope != ANONYMOUS:
         raise HTTPException(503, "cockpit approval requires a separate credential")
