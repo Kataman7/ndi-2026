@@ -1,7 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
+import { Map as LeafletMap, latLng } from 'leaflet'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cockpit } from './Cockpit'
-import { timing } from './mission'
+import { canyon, timing } from './mission'
 
 vi.hoisted(() => {
   // Leaflet checks for SVG support when its module loads. jsdom implements the
@@ -158,4 +159,46 @@ it('lets base camp and the field revisit the same observation', () => {
   click('Back to mission')
   fireEvent.click(screen.getByTitle('Open scout observation'))
   expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+})
+
+it('starts a planned trip after a valid map pick and a new route check', () => {
+  const view = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  const interactiveMap = view.mock.contexts[0] as LeafletMap
+  prepare()
+  click('Choisir sur la carte')
+
+  act(() => { interactiveMap.fire('click', { latlng: latLng(-24.54, 15.85) }) })
+  expect(screen.getByRole('alert').textContent).toContain('Aucun trajet')
+  act(() => { interactiveMap.fire('click', { latlng: latLng(canyon) }) })
+  expect(screen.getByRole('heading', { name: 'Point sur la carte' })).toBeTruthy()
+  expect(interactiveMap.getContainer().classList.contains('leaflet-container')).toBe(true)
+  fireEvent.click(screen.getByRole('radio', { name: /Moins exposé/ }))
+  const routeSaved = screen.getByRole('checkbox', { name: 'Route saved' }) as HTMLInputElement
+  expect(routeSaved.checked).toBe(false)
+  fireEvent.click(routeSaved)
+  click('Start mission')
+  expect(screen.getByRole('progressbar', { name: 'Mission progress' })).toBeTruthy()
+  act(() => { vi.advanceTimersByTime(timing.arrival) })
+  expect(screen.getByText('The explorer has reached the destination.')).toBeTruthy()
+})
+
+it('previews, dispatches and stops rover commands independently of the expedition', () => {
+  const view = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  fireEvent.click(screen.getByTitle('CH2019'))
+  click('Explorer un point')
+  expect((screen.getByRole('button', { name: 'Confirmer l’envoi' }) as HTMLButtonElement).disabled).toBe(true)
+  act(() => { (view.mock.contexts[0] as LeafletMap).fire('click', { latlng: latLng(canyon) }) })
+  expect(screen.getByText('Objectif')).toBeTruthy()
+  click('Confirmer l’envoi')
+  expect(screen.getByText('En route')).toBeTruthy()
+  act(() => { vi.advanceTimersByTime(18080) })
+  expect(screen.getByText('Point atteint')).toBeTruthy()
+  click('Ronde autour de moi')
+  fireEvent.change(screen.getByRole('combobox', { name: 'Rayon de ronde' }), { target: { value: '200' } })
+  click('Confirmer l’envoi')
+  expect(screen.getByText('En ronde')).toBeTruthy()
+  click('Arrêter le robot')
+  expect(screen.getByText('À l’arrêt')).toBeTruthy()
 })
