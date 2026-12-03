@@ -1,3 +1,4 @@
+import { Map as LeafletMap } from 'leaflet'
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, expect, it, vi } from 'vitest'
 
@@ -13,6 +14,20 @@ vi.mock('./GoogleReliefMap', async () => {
     },
   )
   return { GoogleReliefMap }
+})
+
+vi.mock('./GoogleSatelliteMap', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react')
+  const GoogleSatelliteMap = forwardRef<typeof camera, { onReady: () => void; onUnavailable: () => void }>(
+    function SatelliteStub({ onReady, onUnavailable }, ref) {
+      useImperativeHandle(ref, () => camera, [])
+      return <>
+        <button type="button" onClick={onReady}>Simuler les tuiles visibles</button>
+        <button type="button" onClick={onUnavailable}>Simuler une erreur satellite</button>
+      </>
+    },
+  )
+  return { GoogleSatelliteMap }
 })
 
 afterEach(() => {
@@ -48,5 +63,30 @@ it('connects the mission toolbar to relief camera controls and returns to the lo
   click('Annuler la sélection')
   click('Simuler une erreur 3D')
   expect(screen.getByRole('alert').textContent).toContain('Relief 3D indisponible')
+  expect(screen.getByRole('region', { name: 'Interactive expedition map' })).toBeTruthy()
+})
+
+it('keeps Leaflet usable while Google loads and returns to it when Google fails', async () => {
+  vi.stubEnv('VITE_GOOGLE_MAPS_API_KEY', 'test-key')
+  let resize: VoidFunction | undefined
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: VoidFunction) { resize = callback }
+    observe() {}
+    disconnect() {}
+  })
+  const invalidateSize = vi.spyOn(LeafletMap.prototype, 'invalidateSize')
+  const { Cockpit } = await import('./Cockpit')
+  render(<Cockpit />)
+  resize?.()
+  expect(invalidateSize).toHaveBeenCalledWith({ pan: false })
+  invalidateSize.mockRestore()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Google Satellite' }))
+  expect(screen.getByText('Loading Google satellite…')).toBeTruthy()
+  expect(screen.getByRole('region', { name: 'Interactive expedition map' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Simuler les tuiles visibles' }))
+  expect(screen.queryByRole('region', { name: 'Interactive expedition map' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Simuler une erreur satellite' }))
+  expect(screen.getByRole('alert').textContent).toBe('Google satellite unavailable. Showing the local map.')
   expect(screen.getByRole('region', { name: 'Interactive expedition map' })).toBeTruthy()
 })

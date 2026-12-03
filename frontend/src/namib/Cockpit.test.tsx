@@ -196,6 +196,10 @@ it('previews, dispatches and stops rover commands independently of the expeditio
   act(() => { vi.advanceTimersByTime(18080) })
   expect(screen.getByText('Point atteint')).toBeTruthy()
   click('Ronde autour de moi')
+  click('Annuler')
+  expect(screen.queryByRole('combobox', { name: 'Rayon de ronde' })).toBeNull()
+  expect(screen.getByText('Point atteint')).toBeTruthy()
+  click('Ronde autour de moi')
   fireEvent.change(screen.getByRole('combobox', { name: 'Rayon de ronde' }), { target: { value: '200' } })
   click('Confirmer l’envoi')
   expect(screen.getByText('En ronde')).toBeTruthy()
@@ -203,11 +207,13 @@ it('previews, dispatches and stops rover commands independently of the expeditio
   expect(screen.getByText('À l’arrêt')).toBeTruthy()
 })
 
-it('opens the incident guide, prepares a simulation draft and returns to the observation', () => {
+it('opens the incident guide, copies a simulation draft and returns to the observation', async () => {
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
     close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
   })
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('Clipboard permission denied')).mockResolvedValueOnce(undefined)
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
   render(<Cockpit />)
   prepare()
   click('Start mission')
@@ -220,6 +226,15 @@ it('opens the incident guide, prepares a simulation draft and returns to the obs
   click('Préparer un message pour le QG')
   expect((screen.getByRole('textbox', { name: 'Brouillon local' }) as HTMLTextAreaElement).value)
     .toMatch(/Simulation[\s\S]*Position de l’explorateur : -24\./)
+  await act(async () => { click('Copier le message') })
+  expect(screen.getByText(/copier manuellement/)).toBeTruthy()
+  await act(async () => { click('Copier le message') })
+  expect(screen.getByText('Brouillon copié.')).toBeTruthy()
+  expect(writeText).toHaveBeenCalledTimes(2)
+  click('Précédent')
+  expect(screen.getByRole('heading', { name: 'Vérifier le signalement à distance' })).toBeTruthy()
+  click('Toutes les fiches')
+  expect(screen.queryByRole('textbox', { name: 'Brouillon local' })).toBeNull()
   click('Fermer le guide')
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
@@ -229,4 +244,25 @@ it('opens the incident guide, prepares a simulation draft and returns to the obs
   expect(screen.getByRole('heading', { name: 'Préparer le matériel' })).toBeTruthy()
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('lets a phone user choose an off-track point and send a rover to the same destination', () => {
+  const scrollIntoView = vi.fn()
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 700px)' }))
+  const setView = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  const map = setView.mock.contexts[0] as LeafletMap
+  const shell = document.getElementById('namib-expedition-map')!
+  shell.scrollIntoView = scrollIntoView
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Exploration libre hors piste' }))
+  click('Choisir sur la carte')
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+  act(() => { map.fire('click', { latlng: latLng(-24.54, 15.85) }) })
+  expect(screen.getByText('Hors piste simulé')).toBeTruthy()
+  expect(screen.getByText('Trajet direct simulé. Terrain et dangers non évalués.')).toBeTruthy()
+  fireEvent.click(screen.getByTitle('QrX16'))
+  click('Même destination')
+  expect(screen.getByText('-24.5400, 15.8500')).toBeTruthy()
+  click('Confirmer l’envoi')
+  expect(screen.getByText('En route')).toBeTruthy()
 })

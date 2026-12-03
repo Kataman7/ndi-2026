@@ -50,3 +50,11 @@ The first promotion scan ran on `09a9249`. Sonar reported new coverage of 69.5% 
 - Validation checkpoint. CI classification and test code only. Verify actionlint, repo lint, pytest with Cobertura, Vitest with LCOV, production build and the live promotion gate. The Toyota caller and quality thresholds remain the contest baseline. No deployment is needed for this change.
 
 Local verification passed with actionlint, 174 pytest tests, 58 Vitest tests and the production build. Pytest reported 99% combined statement and branch coverage, and Vitest measured 99.03% of frontend lines. New cockpit tests cover keyboard and touch control handoff and reopening the same scout result from base camp and the field. CI reanalysis is the authority for the promotion score.
+
+## Couverture avant promotion de develop
+
+Base bc8db7e sur la PR #18. SonarCloud mesure 97,0 % global et 93,5 % sur le code nouveau. Il reste 36 lignes et 92 issues de condition, dont 27 et 74 sur le code nouveau. Ajouter des tests de comportement pour la caméra Google, les erreurs de chargement, le guide, les commandes de mission et les petits écarts restants relevés par SonarCloud. Garder le périmètre d’analyse, les workflows et les règles de fusion.
+
+Validation du lot. Tests Vitest avec doublures SDK et état de l’interface, pytest pour les chemins API ciblés, make lint, make test, build frontend. Relever l’analyse SonarCloud de la PR #18 sur le SHA exact après intégration à develop. Approbation humaine et promotion à main restent du ressort de l’équipe. Les tests SDK couvrent la logique de notre adaptateur local.
+
+Résultat local. 220 tests Python, couverture des lignes et des branches à 100 %. 117 tests Vitest, couverture des lignes à 99,73 % et des branches à 94,77 %. Les cas couvrent la caméra, les erreurs SDK, les brouillons, les filtres de journaux et les annulations. Les chemins restants demandent une vérification sur le rapport SonarCloud de promotion.
