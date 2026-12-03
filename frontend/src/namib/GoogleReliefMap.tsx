@@ -4,6 +4,11 @@ import type { MissionMapProps } from './MissionMap'
 import { actorNames, actors } from './mapActors'
 import { authFailureEvent, latLng, loadMaps, type GoogleMapControls } from './googleMapsLoader'
 
+export type GoogleReliefControls = GoogleMapControls & {
+  tilt: () => void
+  rotate: (clockwise: boolean) => void
+}
+
 type Props = MissionMapProps & {
   apiKey: string
   suspended?: boolean
@@ -34,11 +39,11 @@ function routeCamera(route: MissionMapProps['route']) {
   const [endLat, endLng] = points[points.length - 1]
   return {
     center: { lat: (startLat + endLat) / 2, lng: (startLng + endLng) / 2, altitude: 800 },
-    tilt: 51, heading: 0, range: 6800,
+    tilt: 58, heading: 0, range: 6800,
   }
 }
 
-export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function GoogleReliefMap(props, controls) {
+export const GoogleReliefMap = forwardRef<GoogleReliefControls, Props>(function GoogleReliefMap(props, controls) {
   const node = useRef<HTMLDivElement>(null)
   const scene = useRef<Scene | null>(null)
   const latest = useRef(props)
@@ -53,6 +58,14 @@ export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function Goo
     zoom: (inward) => {
       const map = scene.current?.map
       if (map) map.range = Math.min(22000, Math.max(250, (map.range ?? routeCamera(latest.current.route).range) * (inward ? 0.75 : 1.33)))
+    },
+    tilt: () => {
+      const map = scene.current?.map
+      if (map) map.tilt = (map.tilt ?? 0) >= 65 ? 0 : 70
+    },
+    rotate: (clockwise) => {
+      const map = scene.current?.map
+      if (map) map.heading = ((map.heading ?? 0) + (clockwise ? 45 : 315)) % 360
     },
   }), [])
 
@@ -73,7 +86,7 @@ export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function Goo
       if (signal.aborted) return
 
       const map = new Map3DElement({
-        ...routeCamera(latest.current.route), mode: 'SATELLITE', defaultUIHidden: true,
+        ...routeCamera(latest.current.route), mode: 'SATELLITE', maxTilt: 75, defaultUIHidden: true,
       })
       map.addEventListener('gmp-error', unavailable, { signal })
       map.addEventListener('gmp-steadychange', function markReady(event) {
@@ -145,6 +158,7 @@ export const GoogleReliefMap = forwardRef<GoogleMapControls, Props>(function Goo
     placePin(active.roverTarget, props.roverTarget)
   }, [ready, props])
 
-  return <div ref={node} className={`namib-google-map namib-relief-map${ready && !props.suspended ? ' is-ready' : ''}`}
-    role="region" aria-hidden={!ready || props.suspended} aria-label="Relief 3D de la mission" lang="fr" />
+  const visible = ready && !props.suspended
+  return <div ref={node} className={`namib-google-map namib-relief-map${visible ? ' is-ready' : ''}`}
+    role="region" inert={!visible} aria-hidden={!visible} aria-label="Relief 3D de la mission" lang="fr" />
 })

@@ -283,3 +283,10 @@
 @media (max-width: 700px) {
   .namib-fleet { top: 61px; }
 }
+
+.namib-relief-tools { top: 144px; }
+.namib-relief-tools button { min-width: 44px; }
+.namib-rotate-right { display: inline-flex; transform: scaleX(-1); }
+@media (max-width: 700px) {
+  .namib-relief-tools { top: 61px; }
+}

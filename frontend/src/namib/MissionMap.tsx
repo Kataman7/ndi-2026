@@ -4,7 +4,7 @@ import { camp, canyon, dune, imageryBounds, interpolate, observation, routeProgr
 import 'leaflet/dist/leaflet.css'
 import { Icon } from './Icon'
 import { GoogleSatelliteMap } from './GoogleSatelliteMap'
-import { GoogleReliefMap } from './GoogleReliefMap'
+import { GoogleReliefMap, type GoogleReliefControls } from './GoogleReliefMap'
 import type { GoogleMapControls } from './googleMapsLoader'
 
 import { actorElement, actorNames, actors } from './mapActors'
@@ -68,6 +68,7 @@ export function MissionMap(props: MissionMapProps) {
   const [googleReady, setGoogleReady] = useState(false)
   const [googleError, setGoogleError] = useState<'satellite' | 'relief' | null>(null)
   const googleControls = useRef<GoogleMapControls>(null)
+  const reliefControls = useRef<GoogleReliefControls>(null)
 
   const pauseFollow = useCallback(() => {
     cameraMoved.current = true
@@ -338,9 +339,13 @@ export function MissionMap(props: MissionMapProps) {
     if (!remoteVisible) leaflet.current?.panTo(props.positions.explorer, { animate: !prefersReducedMotion() })
   }
 
+  function activeGoogleControls() {
+    return googleMode === 'relief' ? reliefControls.current : googleControls.current
+  }
+
   function zoom(inward: boolean) {
     pauseFollow()
-    if (remoteVisible) googleControls.current?.zoom(inward)
+    if (remoteVisible) activeGoogleControls()?.zoom(inward)
     else if (inward) leaflet.current?.zoomIn()
     else leaflet.current?.zoomOut()
   }
@@ -350,7 +355,7 @@ export function MissionMap(props: MissionMapProps) {
       <div ref={container} className="namib-map" role="region" aria-hidden={remoteVisible} aria-label="Interactive expedition map" />
       {googleMode === 'satellite' && googleKey && <GoogleSatelliteMap {...props} apiKey={googleKey} ref={googleControls}
         following={following} onManualCamera={pauseFollow} onReady={() => setGoogleReady(true)} onUnavailable={googleUnavailable} />}
-      {googleMode === 'relief' && googleKey && <GoogleReliefMap {...props} apiKey={googleKey} ref={googleControls} suspended={reliefPicking}
+      {googleMode === 'relief' && googleKey && <GoogleReliefMap {...props} apiKey={googleKey} ref={reliefControls} suspended={reliefPicking}
         onReady={() => setGoogleReady(true)} onUnavailable={googleUnavailable} />}
       {googleMode && !googleReady && !reliefPicking && <p className="namib-pick-hint" role="status">
         {googleMode === 'relief' ? 'Chargement du relief 3D…' : 'Loading Google satellite…'}
@@ -374,6 +379,15 @@ export function MissionMap(props: MissionMapProps) {
         </>}
         <a href={earthUrl} target="_blank" rel="noreferrer" aria-label="Google Earth">Earth ↗</a>
       </div>
+      {googleMode === 'relief' && remoteVisible && <div className="namib-basemaps namib-relief-tools" role="group" aria-label="Caméra 3D" lang="fr">
+        <button type="button" onClick={() => reliefControls.current?.tilt()}>Incliner</button>
+        <button type="button" title="Tourner à gauche" aria-label="Tourner à gauche" onClick={() => reliefControls.current?.rotate(false)}>
+          <Icon name="reset" size={17} />
+        </button>
+        <button type="button" title="Tourner à droite" aria-label="Tourner à droite" onClick={() => reliefControls.current?.rotate(true)}>
+          <span className="namib-rotate-right"><Icon name="reset" size={17} /></span>
+        </button>
+      </div>}
       <div className="namib-map-tools" aria-label="Map controls">
         {props.onGuide && <button type="button" className="namib-guide-launch" onClick={props.onGuide}
           aria-label="Ouvrir le guide de terrain" lang="fr"><Icon name="book" size={18} /> Guide</button>}
@@ -382,7 +396,7 @@ export function MissionMap(props: MissionMapProps) {
         <button type="button" title="Recenter on route" aria-label="Recenter on route" onClick={() => {
           cameraMoved.current = false
           setFollowing(false)
-          if (remoteVisible) googleControls.current?.frame()
+          if (remoteVisible) activeGoogleControls()?.frame()
           else frameRoute()
         }}><Icon name="map" /></button>
         {props.canFollow && (googleMode !== 'relief' || reliefPicking) && (
