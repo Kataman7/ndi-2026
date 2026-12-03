@@ -1,59 +1,63 @@
-from __future__ import annotations
+"""MCP server: protocol, tools, schema checks, prompts and resources (dev mode, no key)."""
 
-import json
+from __future__ import annotations
 
 import pytest
 
-
-def rpc(client, method, params=None, id_=1):
-    body = {"jsonrpc": "2.0", "id": id_, "method": method}
-    if params is not None:
-        body["params"] = params
-    return client.post("/mcp", json=body).json()
+from tests.mcp_helpers import call, payload, rpc
 
 
-def call(client, name, arguments=None):
-    res = rpc(client, "tools/call", {"name": name, "arguments": arguments or {}})
-    return res["result"]
-
-
-def payload(result):
-    return json.loads(result["content"][0]["text"])
-
-
-def test_initialize_and_ping(client):
-    init = rpc(client, "initialize", {"protocolVersion": "2025-06-18"})["result"]
+def test_initialize_negotiates_the_version_and_announces_capabilities(client):
+    init = rpc(client, "initialize", {"protocolVersion": "2025-11-25", "clientInfo": {"name": "Inspector"}})["result"]
+    assert init["protocolVersion"] == "2025-11-25"
     assert init["serverInfo"]["name"] == "ndi-2026-namib"
-    assert "tools" in init["capabilities"]
+    assert set(init["capabilities"]) == {"tools", "prompts", "resources"}
+    assert "namib://manuel-assistant" in init["instructions"]
+    older = rpc(client, "initialize", {"protocolVersion": "1999-01-01"})["result"]
+    assert older["protocolVersion"] == "2025-06-18"
+
+
+def test_initialize_shows_a_sanitized_client_name_in_the_feed(client):
+    rpc(client, "initialize", {"clientInfo": {"name": "Cursor<script>alert(1)</script>"}})
+    event = client.get("/api/mcp/activity").json()["events"][0]
+    assert event["outcome"] == "connexion"
+    assert "<" not in event["detail"]
+    assert event["detail"].startswith("Cursorscript")
+
+
+def test_ping_and_notifications(client):
     assert rpc(client, "ping")["result"] == {}
-
-
-def test_notifications_get_202(client):
     res = client.post("/mcp", json={"jsonrpc": "2.0", "method": "notifications/initialized"})
     assert res.status_code == 202
 
 
-def test_tools_are_listed_with_schemas(client):
+def test_without_key_only_read_tools_are_listed(client):
     tools = rpc(client, "tools/list")["result"]["tools"]
     names = {t["name"] for t in tools}
-    assert {"get_cockpit", "raise_alert", "check_sortie", "hq_summary", "search_logs"} <= names
-    assert all(t["inputSchema"]["type"] == "object" for t in tools)
+    assert {"get_cockpit", "find_safe_window", "check_sortie", "hq_summary"} <= names
+    assert names.isdisjoint({"raise_alert", "confirm_action", "search_logs"})
+    for tool in tools:
+        assert tool["inputSchema"]["additionalProperties"] is False
+        assert tool["annotations"]["readOnlyHint"] is True
 
 
-def test_read_tools(client):
-    assert payload(call(client, "get_cockpit"))["robots"][0]["id"] == "QrX16"
-    assert len(payload(call(client, "get_forecast", {"hours": 500}))) == 72
+def test_read_tools_return_text_and_structured_content(client):
+    cockpit = call(client, "get_cockpit")
+    assert cockpit["structuredContent"]["robots"][0]["id"] == "QrX16"
+    assert payload(cockpit) == cockpit["structuredContent"]
+    forecast = call(client, "get_forecast", {"hours": 72})
+    assert len(forecast["structuredContent"]["items"]) == 72
     assert len(payload(call(client, "list_tasks"))) == 6
     assert payload(call(client, "hq_summary"))["status"] in {"nominal", "attention", "danger"}
 
 
-def test_raise_alert_then_list_and_find_it_in_logs(client, logger):
-    created = payload(call(client, "raise_alert", {"message": "Orage en approche", "severity": "critical"}))
-    assert created["source"] == "assistant IA"
-    assert [a["message"] for a in payload(call(client, "list_alerts"))] == ["Orage en approche"]
-    found = payload(call(client, "search_logs", {"component": "alerts", "query": "orage"}))
-    assert found[0]["level"] == "ERROR"
-    assert logger.store.search(component="mcp")[0].attrs["tool"] == "search_logs"
+def test_find_safe_window_tool(client):
+    window = payload(call(client, "find_safe_window", {"duration_h": 2}))
+    assert window["found"] is True
+    assert window["hottest_c"] <= 38
+    assert "heure locale" in window["advice"]
+    impossible = payload(call(client, "find_safe_window", {"duration_h": 12, "max_air_temp_c": 25, "within_hours": 6}))
+    assert impossible["found"] is False
 
 
 def test_check_sortie_tool(client):
@@ -62,15 +66,40 @@ def test_check_sortie_tool(client):
     assert "Balise de détresse" in result["missing"]
 
 
-def test_invalid_arguments_are_tool_errors(client):
-    result = call(client, "check_sortie", {"duration_h": -1})
+@pytest.mark.parametrize(
+    ("name", "arguments", "message"),
+    [
+        ("get_forecast", {"hours": 500}, "between 1 and 72"),
+        ("get_forecast", {"hours": "12"}, "must be an integer"),
+        ("get_forecast", {"hours": True}, "must be an integer"),
+        ("get_cockpit", {"surprise": 1}, "unknown argument 'surprise'"),
+        ("find_safe_window", {}, "missing required argument 'duration_h'"),
+        ("check_sortie", {"duration_h": 2, "mode": "chameau"}, "must be one of pied, robot"),
+        ("check_sortie", {"duration_h": 2, "packed": "radio"}, "must be a list"),
+        ("check_sortie", {"duration_h": 2, "packed": [1]}, "'packed[0]' must be a string"),
+        ("check_sortie", {"duration_h": 2, "packed": ["x"] * 41}, "too many items"),
+        ("check_sortie", {"duration_h": 2, "packed": ["   "]}, "must not be blank"),
+    ],
+)
+def test_arguments_are_checked_against_the_schema(client, name, arguments, message):
+    result = call(client, name, arguments)
     assert result["isError"] is True
-    assert call(client, "raise_alert", {"message": "x", "severity": "apocalypse"})["isError"] is True
+    assert message in result["content"][0]["text"]
+
+
+def test_arguments_must_be_an_object(client):
+    res = rpc(client, "tools/call", {"name": "get_cockpit", "arguments": [1, 2]})["result"]
+    assert res["isError"] is True
 
 
 @pytest.mark.parametrize(
     ("method", "params", "code"),
-    [("tools/call", {"name": "nope"}, -32602), ("does/not/exist", None, -32601)],
+    [
+        ("tools/call", {"name": "nope"}, -32602),
+        ("does/not/exist", None, -32601),
+        ("prompts/get", {"name": "nope"}, -32602),
+        ("resources/read", {"uri": "namib://nope"}, -32602),
+    ],
 )
 def test_rpc_errors(client, method, params, code):
     assert rpc(client, method, params)["error"]["code"] == code
@@ -84,3 +113,46 @@ def test_malformed_requests(client):
 def test_transport_methods(client):
     assert client.get("/mcp").status_code == 405
     assert client.delete("/mcp").status_code == 204
+
+
+def test_prompts(client):
+    names = {p["name"] for p in rpc(client, "prompts/list")["result"]["prompts"]}
+    assert names == {"briefing_du_matin", "preparer_sortie", "rapport_qg"}
+    briefing = rpc(client, "prompts/get", {"name": "briefing_du_matin"})["result"]
+    assert "find_safe_window" in briefing["messages"][0]["content"]["text"]
+    sortie = rpc(client, "prompts/get", {"name": "preparer_sortie", "arguments": {"duree_h": "4", "mode": "robot"}})
+    text = sortie["result"]["messages"][0]["content"]["text"]
+    assert "sortir 4 h (robot)" in text
+    default_mode = rpc(client, "prompts/get", {"name": "preparer_sortie", "arguments": {"duree_h": "2"}})["result"]
+    assert "(pied)" in default_mode["messages"][0]["content"]["text"]
+
+
+@pytest.mark.parametrize("arguments", [{}, {"duree_h": "deux"}, {"duree_h": "40"}, {"duree_h": "2", "mode": "vélo"}])
+def test_prompt_arguments_are_checked(client, arguments):
+    res = rpc(client, "prompts/get", {"name": "preparer_sortie", "arguments": arguments})
+    assert res["error"]["code"] == -32602
+
+
+def test_resources(client):
+    uris = {r["uri"] for r in rpc(client, "resources/list")["result"]["resources"]}
+    assert uris == {"namib://manuel-assistant", "namib://seuils-alertes"}
+    manual = rpc(client, "resources/read", {"uri": "namib://manuel-assistant"})["result"]["contents"][0]
+    assert manual["mimeType"] == "text/markdown"
+    assert "L'humain décide" in manual["text"]
+    seuils = rpc(client, "resources/read", {"uri": "namib://seuils-alertes"})["result"]["contents"][0]
+    assert '"critique": 38.5' in seuils["text"]
+
+
+def test_public_info_has_no_secret(client):
+    info = client.get("/api/mcp/info").json()
+    assert info["mode"] == "dev"
+    access = {t["name"]: t["access"] for t in info["tools"]}
+    assert access["raise_alert"] == "operateur"
+    assert access["get_cockpit"] == "lecture"
+    assert "briefing_du_matin" in info["prompts"]
+
+
+def test_oauth_probes_get_json_not_the_spa(client):
+    res = client.get("/.well-known/oauth-protected-resource/mcp")
+    assert res.status_code == 404
+    assert res.json()["auth"].startswith("static bearer key")

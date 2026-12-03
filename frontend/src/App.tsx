@@ -1,18 +1,24 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import './App.css'
 import { AlertBanner } from './components/AlertBanner'
+import { McpProposals } from './components/McpProposals'
+import { Assistant } from './pages/Assistant'
 import { Checklist } from './pages/Checklist'
 import { Cockpit } from './pages/Cockpit'
 import { HQ } from './pages/HQ'
 import { Logs } from './pages/Logs'
 import { Vigilance } from './pages/Vigilance'
 
+const MapCockpit = lazy(() => import('./namib/Cockpit').then(({ Cockpit }) => ({ default: Cockpit })))
+
 // Minimal hash router: no dependency, works with the SPA fallback of the backend.
 const ROUTES = {
   home: { label: 'Cockpit', page: Cockpit },
+  map: { label: 'Carte', page: MapCockpit },
   checklist: { label: 'Check-list', page: Checklist },
   vigilance: { label: 'Vigilance', page: Vigilance },
   hq: { label: 'QG', page: HQ },
+  ia: { label: 'IA', page: Assistant },
   'admin/logs': { label: 'Logs', page: Logs },
 } as const
 type Route = keyof typeof ROUTES
@@ -33,6 +39,14 @@ function useRoute(): Route {
 
 export default function App() {
   const route = useRoute()
+  if (route === 'map') {
+    return (
+      <Suspense fallback={<main aria-busy="true">Chargement de la carte…</main>}>
+        <MapCockpit backToCockpit />
+      </Suspense>
+    )
+  }
+
   const Page = ROUTES[route].page
   return (
     <>
@@ -50,6 +64,7 @@ export default function App() {
         </nav>
       </header>
       <AlertBanner />
+      {route !== 'ia' && <McpProposals variant="banner" />}
       <main id="main">
         <Page />
       </main>

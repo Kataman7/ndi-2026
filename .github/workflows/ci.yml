@@ -23,7 +23,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements*.txt
       - name: Install (locked, hashed, wheels only)
-        run: pip install --require-hashes --only-binary :all: -r requirements-dev.txt
+        run: pip install --require-hashes --only-binary ":all:" -r requirements-dev.txt
       - name: ruff
         run: ruff check . && ruff format --check .
       - name: Tests + coverage (Cobertura, same as the Toyota pipeline)
@@ -54,6 +54,46 @@ jobs:
           name: coverage-frontend
           path: frontend/coverage/lcov.info
       - run: npm run build
+
+  sonar-pr:
+    name: SonarCloud PR Gate
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    needs: [backend, frontend]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    steps:
+      - name: Require team branch
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo 'The SonarCloud token is only available to branches in the team repository.' >&2
+          exit 1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: coverage-*
+          path: ${{ runner.temp }}/sonar-reports
+      - name: Analyze PR and wait for the Quality Gate
+        uses: SonarSource/sonarqube-scan-action@59db25f34e16620e48ab4bb9e4a5dce155cb5432 # v8.0.0
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: https://sonarcloud.io
+        with:
+          args: >
+            -Dsonar.organization=ndi-2026-khaliha-ala-claude
+            -Dsonar.projectKey=ndi-2026-khaliha-ala-claude_ndi-2026
+            -Dsonar.sources=.
+            -Dsonar.tests=backend/tests,frontend/src
+            -Dsonar.test.inclusions=backend/tests/**/*,frontend/src/test/**/*,frontend/src/**/*.test.ts,frontend/src/**/*.test.tsx
+            -Dsonar.python.version=3.12
+            -Dsonar.python.coverage.reportPaths=${{ runner.temp }}/sonar-reports/coverage-backend/coverage.xml
+            -Dsonar.javascript.lcov.reportPaths=${{ runner.temp }}/sonar-reports/coverage-frontend/lcov.info
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=300
 
   docker:
     runs-on: ubuntu-latest
