@@ -128,7 +128,7 @@ def test_reader_key_cannot_call_a_hidden_write_tool(secured, client, app):
 
 def test_operator_key_sees_every_tool(secured, client):
     tools = rpc(client, "tools/list", key=OPERATOR_KEY)["result"]["tools"]
-    assert {"raise_alert", "confirm_action", "search_logs"} <= {t["name"] for t in tools}
+    assert {"raise_alert", "action_status", "cancel_action", "search_logs"} <= {t["name"] for t in tools}
     write = next(t for t in tools if t["name"] == "raise_alert")
     assert write["annotations"]["readOnlyHint"] is False
 

@@ -1,11 +1,13 @@
-"""Two-step actions: the assistant proposes, a human confirms.
+"""Actions proposed by an assistant, decided by a human on the cockpit.
 
-A write tool never acts directly. It returns a summary and a one-time code;
-the action happens only when ``confirm_action`` is called with that code,
-after the human has read the summary. Codes expire after a few minutes, work
-once, and cannot be guessed (``secrets``), so a prompt injection hidden in some
-data cannot make the assistant act on its own: it would still need a code the
-server issued for that exact action, and the operator key.
+A write tool never acts. It files a proposal (summary + what to run) and the
+assistant gets back an id. The action runs only when a person clicks
+« Valider » on the cockpit (page IA, or the banner on every page). The
+assistant can follow the proposal or withdraw it, never approve it: no MCP
+key, and no text hidden in the data, can make a write happen on its own.
+
+Proposals expire after a few minutes; decided ones stay visible for a while
+so the human and the assistant can see what happened.
 """
 
 from __future__ import annotations
@@ -15,67 +17,136 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
-TTL = timedelta(minutes=5)
+from fastapi import Request
+
+TTL = timedelta(minutes=10)
 MAX_PENDING = 20
+MAX_HISTORY = 20
+
+Status = Literal["en_attente", "validee", "refusee", "retiree", "expiree"]
 
 
 class ActionError(ValueError):
-    """Unknown, expired or already used code: reported as a tool error."""
+    """Unknown action: reported to the assistant as a tool error."""
+
+
+class ActionConflict(ActionError):
+    """The action is no longer waiting (already decided, withdrawn or expired)."""
 
 
 @dataclass
 class PendingAction:
-    code: str
+    id: str
     tool: str
     summary: str
+    created_at: datetime
     expires_at: datetime
     run: Callable[[], Any] = field(repr=False)
+    status: Status = "en_attente"
+    decided_at: datetime | None = None
+    result_ref: str | None = None
 
     def public(self) -> dict[str, Any]:
         return {
-            "status": "confirmation_requise",
-            "action": self.tool,
+            "id": self.id,
+            "tool": self.tool,
             "summary": self.summary,
-            "confirmation_code": self.code,
-            "expires_at": self.expires_at.isoformat(),
-            "next_step": (
-                "Show this summary to the human. Only if they explicitly agree, call confirm_action "
-                "with this code and decision='confirm'. Otherwise call it with decision='cancel'."
-            ),
+            "status": self.status,
+            "created_at": self.created_at,
+            "expires_at": self.expires_at,
+            "decided_at": self.decided_at,
+            "result_ref": self.result_ref,
         }
 
 
 class ActionDesk:
     def __init__(self) -> None:
-        self._pending: dict[str, PendingAction] = {}
+        self._actions: dict[str, PendingAction] = {}
         self._lock = threading.Lock()
 
     def propose(self, tool: str, summary: str, run: Callable[[], Any], now: datetime) -> PendingAction:
         with self._lock:
-            self._drop_expired(now)
-            if len(self._pending) >= MAX_PENDING:
-                raise ActionError("too many actions waiting for confirmation: confirm or cancel some first")
-            code = secrets.token_hex(4).upper()
-            action = PendingAction(code=code, tool=tool, summary=summary, expires_at=now + TTL, run=run)
-            self._pending[code] = action
+            self._expire(now)
+            if sum(a.status == "en_attente" for a in self._actions.values()) >= MAX_PENDING:
+                raise ActionError("too many proposals waiting for a human: wait for decisions first")
+            action = PendingAction(
+                id=f"A-{secrets.token_hex(3).upper()}",
+                tool=tool,
+                summary=summary,
+                created_at=now,
+                expires_at=now + TTL,
+                run=run,
+            )
+            self._actions[action.id] = action
+            self._trim()
             return action
 
-    def take(self, code: str, now: datetime) -> PendingAction:
-        """Removes and returns the action: a code works exactly once."""
+    def get(self, action_id: str, now: datetime) -> PendingAction:
         with self._lock:
-            self._drop_expired(now)
-            action = self._pending.pop(code.strip().upper(), None)
+            self._expire(now)
+            return self._find(action_id)
+
+    def decide(self, action_id: str, approve: bool, now: datetime) -> PendingAction:
+        """Human decision. Runs the action when approved; a decision is final."""
+        with self._lock:
+            self._expire(now)
+            action = self._waiting(action_id)
+            if approve:
+                done = action.run()
+                action.result_ref = f"#{done.id}" if hasattr(done, "id") else None
+            action.status = "validee" if approve else "refusee"
+            action.decided_at = now
+            return action
+
+    def withdraw(self, action_id: str, now: datetime) -> PendingAction:
+        """The assistant changed its mind: allowed while the proposal is waiting."""
+        with self._lock:
+            self._expire(now)
+            action = self._waiting(action_id)
+            action.status = "retiree"
+            action.decided_at = now
+            return action
+
+    def recent(self, now: datetime) -> list[PendingAction]:
+        """Waiting proposals first (oldest first), then the latest decisions."""
+        with self._lock:
+            self._expire(now)
+            waiting = [a for a in self._actions.values() if a.status == "en_attente"]
+            done = [a for a in self._actions.values() if a.status != "en_attente"]
+        done.sort(key=lambda a: a.decided_at or a.created_at, reverse=True)
+        return waiting + done
+
+    def _find(self, action_id: str) -> PendingAction:
+        action = self._actions.get(action_id.strip().upper())
         if action is None:
-            raise ActionError("unknown or expired confirmation code: propose the action again")
+            raise ActionError(f"unknown action: {action_id}")
         return action
 
-    def pending_count(self, now: datetime) -> int:
-        with self._lock:
-            self._drop_expired(now)
-            return len(self._pending)
+    def _waiting(self, action_id: str) -> PendingAction:
+        action = self._find(action_id)
+        if action.status != "en_attente":
+            raise ActionConflict(f"action {action.id} is already {action.status}")
+        return action
 
-    def _drop_expired(self, now: datetime) -> None:
-        for code in [c for c, a in self._pending.items() if a.expires_at <= now]:
-            del self._pending[code]
+    def _expire(self, now: datetime) -> None:
+        for action in self._actions.values():
+            if action.status == "en_attente" and action.expires_at <= now:
+                action.status = "expiree"
+                action.decided_at = action.expires_at
+
+    def _trim(self) -> None:
+        done = sorted(
+            (a for a in self._actions.values() if a.status != "en_attente"),
+            key=lambda a: a.decided_at or a.created_at,
+        )
+        for action in done[: max(0, len(done) - MAX_HISTORY)]:
+            del self._actions[action.id]
+
+
+def get_desk(request: Request) -> ActionDesk:
+    state = request.app.state
+    if not hasattr(state, "mcp_desk"):
+        state.mcp_desk = ActionDesk()
+    return state.mcp_desk

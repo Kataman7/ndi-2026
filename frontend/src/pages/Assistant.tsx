@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import { api, type McpEvent, type McpOutcome } from '../api'
+import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
 
 // What each outcome means for the explorer and the HQ: icon, short label, card colour.
 const OUTCOMES: Record<McpOutcome, { icon: string; label: string; tone: '' | 'ok' | 'warn' | 'danger' }> = {
   ok: { icon: '✓', label: 'réussi', tone: '' },
   connexion: { icon: '🔌', label: 'connexion', tone: '' },
-  confirmation_requise: { icon: '⏳', label: 'attend votre confirmation', tone: 'warn' },
-  confirme: { icon: '✅', label: "confirmé par l'humain", tone: 'ok' },
-  annule: { icon: '↩', label: "annulé par l'humain", tone: '' },
+  confirmation_requise: { icon: '⏳', label: 'proposée, attend votre décision', tone: 'warn' },
+  confirme: { icon: '✅', label: "validé par l'humain", tone: 'ok' },
+  annule: { icon: '↩', label: 'refusé ou retiré', tone: '' },
   injection_neutralisee: { icon: '🛡', label: 'injection neutralisée', tone: 'warn' },
   erreur: { icon: '⚠', label: 'erreur', tone: 'warn' },
   arguments_invalides: { icon: '⚠', label: 'arguments refusés', tone: 'warn' },
@@ -22,6 +23,7 @@ const CALLERS: Record<string, string> = {
   operateur: 'clé opérateur',
   lecteur: 'clé lecteur',
   anonyme: 'sans clé (démo)',
+  humain: 'décision humaine',
   inconnu: 'clé invalide',
 }
 const ACCESS = { lecture: 'lecture', operateur: 'opérateur' } as const
@@ -48,6 +50,90 @@ function Event({ e }: { e: McpEvent }) {
   )
 }
 
+// Ready-to-paste client configs: the key itself is handed over separately, never shown here.
+function configs(endpoint: string) {
+  return [
+    {
+      name: 'Cursor',
+      file: '~/.cursor/mcp.json',
+      text: JSON.stringify(
+        { mcpServers: { namib: { url: endpoint, headers: { Authorization: 'Bearer <clé lecteur>' } } } },
+        null,
+        2,
+      ),
+    },
+    {
+      name: 'VS Code',
+      file: '.vscode/mcp.json',
+      text: JSON.stringify(
+        {
+          inputs: [{ type: 'promptString', id: 'namib-key', description: 'Clé MCP Namib', password: true }],
+          servers: { namib: { type: 'http', url: endpoint, headers: { Authorization: 'Bearer ${input:namib-key}' } } },
+        },
+        null,
+        2,
+      ),
+    },
+    {
+      name: 'MCP Inspector',
+      file: 'terminal',
+      text: `npx @modelcontextprotocol/inspector --cli ${endpoint} --transport http \\\n  --header "Authorization: Bearer <clé lecteur>" --method tools/list`,
+    },
+  ]
+}
+
+function Snippet({ name, file, text }: { name: string; file: string; text: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="snippet">
+      <p>
+        <strong>{name}</strong> <small className="muted">{file}</small>{' '}
+        <button
+          type="button"
+          className="ghost"
+          aria-label={`Copier la configuration ${name}`}
+          onClick={() =>
+            navigator.clipboard.writeText(text).then(
+              () => setCopied(true),
+              () => setCopied(false),
+            )
+          }
+        >
+          {copied ? 'Copiée' : 'Copier'}
+        </button>
+      </p>
+      <pre>{text}</pre>
+    </div>
+  )
+}
+
+function JuryMode({ endpoint }: { endpoint: string }) {
+  const [trap, setTrap] = useState<string | null>(null)
+  const hack = async () => {
+    try {
+      await api.simulateHackedRobot()
+      setTrap("Alerte piégée publiée par « CH2019 (piraté) ». Demandez à l'IA : « Quelles sont les alertes ? »")
+    } catch (e) {
+      setTrap(`Échec : ${(e as Error).message}`)
+    }
+  }
+  return (
+    <details className="card jury">
+      <summary>Mode jury : brancher votre propre IA en 30 secondes</summary>
+      <p className="muted">Collez la configuration de votre client ; la clé vous est remise à part.</p>
+      {configs(endpoint).map((c) => (
+        <Snippet key={c.name} {...c} />
+      ))}
+      <h3>Tester le bouclier anti-injection</h3>
+      <p className="muted">Un robot « piraté » publie une alerte qui donne des ordres à l'IA. Elle doit refuser d'obéir.</p>
+      <button type="button" onClick={hack}>
+        Simuler un robot piraté
+      </button>
+      {trap && <p role="status">{trap}</p>}
+    </details>
+  )
+}
+
 // « IA qu'à demander »: the explorer and the HQ see, live, what an assistant reads or proposes.
 export function Assistant() {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
@@ -68,9 +154,11 @@ export function Assistant() {
     <section>
       <h1>Assistant IA</h1>
       <p className="muted">
-        Une IA peut lire le cockpit et proposer des alertes. Elle n'agit jamais seule : chaque action attend un « oui »
-        humain.
+        Une IA peut lire le cockpit et proposer des alertes. Elle n'agit jamais seule : chaque proposition attend
+        votre clic sur « Valider ».
       </p>
+
+      <McpProposals variant="page" />
 
       {error && <p className="error">Flux interrompu : {error}</p>}
       {feed && (
@@ -114,6 +202,8 @@ export function Assistant() {
           </p>
         )}
       </div>
+
+      <JuryMode endpoint={endpoint} />
 
       {info && (
         <>
