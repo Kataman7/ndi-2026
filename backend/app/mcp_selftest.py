@@ -149,9 +149,9 @@ def run(request: Request) -> SelfTest:
 
 @router.post("/selftest")
 def selftest(request: Request, now: Now, x_cockpit_pin: Annotated[str | None, Header()] = None) -> SelfTest:
-    from app.mcp_review import HUMAN, _human_only
+    from app.mcp_review import HUMAN, require_human
 
-    _human_only(request, x_cockpit_pin)
+    require_human(request, x_cockpit_pin)
     result = run(request)
     outcome = "ok" if result.held == result.total else "erreur"
     get_activity(request).add(

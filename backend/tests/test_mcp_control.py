@@ -236,7 +236,7 @@ def test_sealed_log_can_be_downloaded_and_checked_offline(client):
     first, second = body["events"]
     assert second["prev"] == first["seal"]
     fields = [second["prev"], second["id"], second["at"], second["name"], second["caller"], second["outcome"]]
-    fields += [second["duration_ms"], second["detail"] or ""]
+    fields += [second["duration_ms"], second["detail"] or "", second["incident_id"] or ""]
     import hashlib
 
     recomputed = hashlib.sha256("|".join(map(str, fields)).encode()).hexdigest()
@@ -256,6 +256,7 @@ def test_tools_declare_and_honour_their_output_schema(secured, client):
         "propose_duplicate_correction",
         "action_status",
         "cancel_action",
+        "create_review_draft",
     }
     window = call(client, "find_safe_window", {"duration_h": 2}, key=OPERATOR_KEY)["structuredContent"]
     validate(tools["find_safe_window"]["outputSchema"], window)
@@ -268,6 +269,13 @@ def test_tools_declare_and_honour_their_output_schema(secured, client):
     validate(tools["action_status"]["outputSchema"], status)
     withdrawn = call(client, "cancel_action", {"action_id": proposal["id"]}, key=OPERATOR_KEY)["structuredContent"]
     validate(tools["cancel_action"]["outputSchema"], withdrawn)
+    draft = call(
+        client,
+        "create_review_draft",
+        {"incident_id": "inc-001", "evidence_revision": 1, "reason_code": "duplicate_observation"},
+        key=OPERATOR_KEY,
+    )["structuredContent"]
+    validate(tools["create_review_draft"]["outputSchema"], draft)
 
 
 # ---------- brute force ----------
@@ -329,22 +337,40 @@ def test_selftest_in_demo_mode(app, client):
 # ---------- duplicate correction ----------
 
 
-def test_duplicate_correction_is_proposed_then_applied_by_a_person(secured, client):
-    before = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
+def test_both_duplicate_tools_share_the_cockpit_draft(secured, client):
+    args = {"incident_id": "inc-001"}
+    before = payload(call(client, "get_incident_evidence", args, key=OPERATOR_KEY))
     assert (before["received_count"], before["distinct_count"], before["displayed_count"]) == (2, 1, 2)
-    assert "source_observation_id" in before["calculation_rule"]
-    proposal = payload(call(client, "propose_duplicate_correction", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
-    assert proposal["status"] == "en_attente"
-    assert "2 signalements affichés, mais 1 observation distincte" in proposal["summary"]
-    still = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
+    draft = payload(call(client, "propose_duplicate_correction", args, key=OPERATOR_KEY))
+    assert draft["status"] == "pending_review"
+    primary = payload(
+        call(
+            client,
+            "create_review_draft",
+            {**args, "evidence_revision": before["evidence_revision"], "reason_code": "duplicate_observation"},
+            key=OPERATOR_KEY,
+        )
+    )
+    assert primary == {**draft, "already_existed": True}
+    assert client.get("/api/incidents/inc-001").json()["draft"]["draft_id"] == draft["draft_id"]
+    still = payload(call(client, "get_incident_evidence", args, key=OPERATOR_KEY))
     assert still["displayed_count"] == 2
-    done = client.post(f"/api/mcp/actions/{proposal['id']}/decision", json={"decision": "valider"}, headers=HUMAN)
-    assert done.json()["status"] == "validee"
-    after = payload(call(client, "get_incident_evidence", {"incident_id": "inc-001"}, key=OPERATOR_KEY))
-    assert (after["displayed_count"], after["received_count"], after["status"]) == (1, 2, "unconfirmed")
-    again = call(client, "propose_duplicate_correction", {"incident_id": "inc-001"}, key=OPERATOR_KEY)
-    assert again["isError"] is True
-    assert "nothing to correct" in again["content"][0]["text"]
+    done = client.post(
+        "/api/incidents/inc-001/review-decision",
+        json={
+            "draft_id": draft["draft_id"],
+            "evidence_revision": draft["evidence_revision"],
+            "decision": "accept",
+            "reason": "Duplicate receipt",
+        },
+        headers=HUMAN,
+    )
+    assert done.status_code == 200
+    after = payload(call(client, "get_incident_evidence", args, key=OPERATOR_KEY))
+    assert (after["displayed_count"], after["received_count"], after["uncertainty"]) == (1, 2, "unconfirmed")
+    final = payload(call(client, "propose_duplicate_correction", args, key=OPERATOR_KEY))
+    assert final["status"] == "accepted"
+    assert "decision_reason" not in final
 
 
 def test_duplicate_correction_needs_the_operator_key_and_a_known_incident(secured, client):
