@@ -58,3 +58,11 @@ Resolve three console findings in the existing PR. Use a deadline to account for
 The touched surfaces are the countdown, result request, and keyboard navigation. Validate clock jumps and resume, HTTP 404 with replay and no additional polls, and both Tab directions with and without completion. Run `make lint`, `make test`, and the frontend production build, then verify the updated PR checks. The hosted smoke remains a release checkpoint.
 
 Local follow-up validation passed lint, 360 backend and 275 frontend tests, and the production build on the same develop base. Chromium verified desktop and mobile cockpit navigation, Tab and Shift+Tab focus, resume at expiry, and replay after a single missing-session response. The planned commit is `fix(escape): recover on resume and preserve keyboard navigation` on the existing PR branch.
+
+## Critical alert priority after the Portale sync
+
+PR review on `b6c94f1` found that an Escape session can cover the critical mission alert. Use the existing native dialog pattern for the critical screen so the browser puts it above Escape and blocks interaction behind it. Require acknowledgment and restore the player's previous focus when the alert clears. The simulation and its timer continue during the interruption.
+
+The touched surfaces are the critical alert dialog and its styling. Validate an alert arriving during active play, keyboard priority and acknowledgment, focus restoration, and the existing failed-acknowledgment path. Use a component regression and Chromium in normal and reduced-motion modes, then run the repo checks and update PR #27.
+
+Local validation passed lint, the production frontend build, 360 backend tests, and 302 frontend tests. The frontend suite passed with one worker after timeouts in the parallel run. Real Chromium verified that a critical alert opened in the top layer during gameplay, kept keyboard focus, ignored Escape, accepted acknowledgment, and restored the game input in both normal and reduced-motion modes. The existing PR branch carries the fix for review.
