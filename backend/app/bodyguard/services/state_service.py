@@ -8,9 +8,11 @@ import os
 import secrets
 from collections.abc import AsyncIterator
 from datetime import datetime
+from itertools import count
 from typing import Literal
 
 from fastapi import HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import State
 
 from app import alerts
@@ -403,27 +405,27 @@ async def sse_stream(
     max_events: int | None = None,
 ) -> AsyncIterator[str]:
     """Yield SSE frames pushing `summary`, `history`, and `emergency_history` every second."""
-    repo: InMemoryStateRepository = request.app.state.care
-    sent = 0
-    try:
-        while max_events is None or sent < max_events:
-            if await request.is_disconnected():
-                break
-            at = clock()
-            summary = build_summary(request.app.state, at, log)
-            history = build_history(request, at, points=24)
-            weather = get_weather_advisory(request.app.state.sim, at, log, default_live=True)
-            payload = {
-                "summary": summary.model_dump(mode="json"),
-                "history": [p.model_dump(mode="json") for p in history],
-                "emergency_history": [e.model_dump(mode="json") for e in summary.emergency_history],
-                "sos": [s.model_dump(mode="json") for s in repo.history()],
-                "weather": weather.model_dump(mode="json"),
-            }
-            sent += 1
-            yield f"id: {sent}\ndata: {json.dumps(payload)}\n\n"
-            if max_events is not None and sent >= max_events:
-                break
-            await asyncio.sleep(interval_s)
-    except asyncio.CancelledError:
-        return
+    if max_events is not None and not 1 <= max_events <= 100:
+        raise ValueError("max_events must be between 1 and 100")
+
+    state = request.app.state
+    repo: InMemoryStateRepository = state.care
+    delay = max(interval_s, 1.0) if max_events is None else interval_s
+    for number in count(1):
+        if await request.is_disconnected():
+            break
+        at = clock()
+        summary = build_summary(state, at, log)
+        history = build_history(request, at, points=24)
+        weather = await run_in_threadpool(get_weather_advisory, state.sim, at, log, default_live=True)
+        payload = {
+            "summary": summary.model_dump(mode="json"),
+            "history": [p.model_dump(mode="json") for p in history],
+            "emergency_history": [e.model_dump(mode="json") for e in summary.emergency_history],
+            "sos": [s.model_dump(mode="json") for s in repo.history()],
+            "weather": weather.model_dump(mode="json"),
+        }
+        yield f"id: {number}\ndata: {json.dumps(payload)}\n\n"
+        if max_events is not None and number >= max_events:
+            break
+        await asyncio.sleep(delay)
