@@ -3,6 +3,7 @@ import { Map as LeafletMap, Marker, latLng } from 'leaflet'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cockpit } from './Cockpit'
 import { actorPositions, canyon, timing } from './mission'
+import { scoutHazards } from './scoutHazards'
 
 vi.hoisted(() => {
   // Leaflet checks for SVG support when its module loads. jsdom implements the
@@ -255,7 +256,7 @@ it('lets a phone user choose an off-track point and send a rover to the same des
   const shell = document.getElementById('namib-expedition-map')!
   shell.scrollIntoView = scrollIntoView
   fireEvent.click(screen.getByRole('checkbox', { name: 'Exploration libre hors piste' }))
-  click('Choisir sur la carte')
+  click('Choisir une destination sur la carte')
   expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
   act(() => { map.fire('click', { latlng: latLng(-24.54, 15.85) }) })
   expect(screen.getByText('Hors piste simulé')).toBeTruthy()
@@ -265,6 +266,20 @@ it('lets a phone user choose an off-track point and send a rover to the same des
   expect(screen.getByText('-24.5400, 15.8500')).toBeTruthy()
   click('Confirmer l’envoi')
   expect(screen.getByText('En route')).toBeTruthy()
+})
+
+it('reports a scout discovery once and opens the simulated observation details', () => {
+  const setView = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  const map = setView.mock.contexts[0] as LeafletMap
+  click('CH2019, Camera scout, 74 percent battery')
+  click('Explorer un point')
+  act(() => { map.fire('click', { latlng: latLng(scoutHazards[0].position) }) })
+  click('Confirmer l’envoi')
+  act(() => { vi.advanceTimersByTime(20_000) })
+  click('1 signalement')
+  expect(screen.getByRole('heading', { name: 'Signalements du robot' })).toBeTruthy()
+  expect(screen.getByText(scoutHazards[0].detail)).toBeTruthy()
 })
 
 it('moves the explorer directly to the replay position when reduced motion is enabled', () => {

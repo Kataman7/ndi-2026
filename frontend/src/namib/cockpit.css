@@ -83,6 +83,18 @@
 }
 .namib-basemaps button[aria-pressed='true'], .namib-basemaps :hover { background: var(--sage); }
 .namib-basemaps a { text-decoration: none; }
+.namib-basemaps-desktop { display: flex; align-items: center; }
+.namib-basemaps-phone, .namib-map-destination { display: none; }
+.namib .namib-scout-reports, .namib .namib-map-destination {
+  position: absolute; z-index: 500; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 11px; border: 0; border-radius: 9px;
+  box-shadow: 0 3px 10px #20342028; font-size: 13px; font-weight: 780;
+}
+.namib .namib-scout-reports { display: inline-flex; right: 79px; bottom: 58px; color: #663b08; background: #fae5bb; }
+.namib-scout-reports:hover { background: #f6dca9; }
+.namib-discovered { margin: 14px 0 0; padding: 0; list-style: none; }
+.namib-discovered li { padding: 12px 0; border-top: 1px solid var(--line); }
+.namib-discovered p { margin: 4px 0 0; line-height: 1.5; }
 .namib-map-tools { position: absolute; display: grid; gap: 7px; z-index: 500; right: 27px; bottom: 58px; }
 .namib-map-tools button, .namib-back {
   display: grid; place-items: center; border: 0; color: var(--pine); background: var(--paper);
@@ -247,19 +259,30 @@
   .namib-identity strong { font-size: 16px; }
   .namib-mark svg, .namib-identity a svg { width: 21px; height: 21px; }
   .namib-view-switch { padding: 2px; }
-  .namib-view-switch button { min-height: 33px; padding: 3px 8px; font-size: 11px; }
+  .namib-view-switch button { min-height: 44px; padding: 3px 8px; font-size: 11px; }
   .namib-sim { font-size: 10px; padding: 5px 7px; gap: 4px; }
   .namib .namib-workspace { display: flex; flex-direction: column; height: auto; min-height: 0; }
-  .namib-map-shell { position: relative; min-height: 350px; height: 51dvh; max-height: 500px; }
+  .namib-map-shell { position: relative; min-height: 340px; height: 54dvh; max-height: 500px; }
   .namib-map-shell.is-expanded { height: 75dvh; max-height: none; }
   .namib-basemaps { top: 9px; right: 9px; }
   .namib-basemaps button, .namib-basemaps a { padding-inline: 6px; font-size: 11px; }
-  .namib-fleet { top: 9px; right: auto; left: 9px; padding: 2px; border-radius: 9px; }
-  .namib-fleet button { grid-template-columns: auto; gap: 0; padding: 3px 7px; justify-items: center; }
-  .namib-fleet-id strong { font-size: 11px; }
-  .namib-fleet-id small, .namib-fleet-art { display: none; }
-  .namib-fleet-battery { grid-column: 1; grid-row: 2; font-size: 10px; }
-  .namib-fleet-battery svg { width: 13px; }
+  .namib-basemaps-desktop { display: none; }
+  .namib-basemaps-phone { display: flex; align-items: center; gap: 5px; padding-inline: 7px 3px; }
+  .namib-basemaps-phone select {
+    min-height: 44px; max-width: 158px; border: 0; background: transparent; color: var(--pine);
+    font: inherit; font-size: 16px;
+  }
+  .namib-layer-controls > a { border-left: 1px solid var(--line); border-radius: 0 7px 7px 0; padding-inline: 7px; }
+  .namib-fleet { position: static; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0; border-radius: 0; box-shadow: none; border-bottom: 1px solid var(--line); }
+  .namib-fleet button { grid-template-columns: 26px minmax(0, 1fr) auto; gap: 5px; min-height: 55px; padding: 5px 8px; }
+  .namib-fleet-id strong { font-size: 12px; }
+  .namib-fleet-id small { font-size: 10px; overflow: hidden; text-overflow: ellipsis; }
+  .namib-fleet-art { grid-row: auto; height: 24px; }
+  .namib-fleet-battery { grid-column: auto; grid-row: auto; font-size: 11px; }
+  .namib-fleet-battery svg { display: none; }
+  .namib .namib-map-destination { display: inline-flex; left: 9px; bottom: 61px; color: #fffdf4; background: var(--pine); }
+  .namib .namib-scout-reports { left: 9px; right: auto; top: 61px; bottom: auto; }
+  .namib-pick-hint { left: 9px; bottom: 111px; transform: none; max-width: calc(100% - 71px); }
   .namib-map-tools { right: 9px; bottom: 33px; gap: 4px; }
   .namib-map-tools button { width: 44px; height: 44px; }
   .namib-map-tools .namib-map-expand { display: grid; }
@@ -280,10 +303,6 @@
 .namib-relief-map > gmp-map-3d { display: block; width: 100%; height: 100%; }
 .namib-basemaps button:disabled { opacity: .55; }
 .namib-line-sample.is-relief-alternate { background: #a36612; }
-@media (max-width: 700px) {
-  .namib-fleet { top: 61px; }
-}
-
 .namib-relief-tools { top: 144px; }
 .namib-relief-tools button { min-width: 44px; }
 .namib-rotate-right { display: inline-flex; transform: scaleX(-1); }

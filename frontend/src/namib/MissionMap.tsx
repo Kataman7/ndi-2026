@@ -6,6 +6,7 @@ import { Icon } from './Icon'
 import { GoogleSatelliteMap } from './GoogleSatelliteMap'
 import { GoogleReliefMap, type GoogleReliefControls } from './GoogleReliefMap'
 import type { GoogleMapControls } from './googleMapsLoader'
+import { scoutHazards, type ScoutHazardId } from './scoutHazards'
 
 import { actorElement, actorNames, actors } from './mapActors'
 const earthUrl = 'https://earth.google.com/web/@-24.50145,15.7995,900a,7500d,35y,0h,0t,0r'
@@ -42,6 +43,9 @@ export type MissionMapProps = {
   roverTarget?: Coordinate
   patrolRadius?: number
   destinationError: boolean
+  discovered?: ScoutHazardId[]
+  onHazards?: () => void
+  onPickDestination?: () => void
   onDestination: (position: Coordinate) => void
   onActor: (id: ActorId) => void
   onObservation: () => void
@@ -285,6 +289,16 @@ export function MissionMap(props: MissionMapProps) {
     return () => { area.remove(); pin.remove() }
   }, [props.reported])
 
+  useEffect(() => {
+    const instance = leaflet.current
+    if (!instance || !props.discovered?.length) return
+    const found = scoutHazards.filter(({ id }) => props.discovered?.includes(id))
+    const pins = found.map(({ title, position }) => marker(position, {
+      icon: placeIcon(title, 'warning'), title, alt: title, zIndexOffset: 620,
+    }).addTo(instance).on('click', () => current.current.onHazards?.()))
+    return () => { pins.forEach((pin) => pin.remove()) }
+  }, [props.discovered])
+
   const frameRoute = useCallback(() => {
     const instance = leaflet.current
     if (!instance || !container.current) return
@@ -296,7 +310,7 @@ export function MissionMap(props: MissionMapProps) {
     const view = latLngBounds(points)
     instance.fitBounds(view, {
       paddingTopLeft: width > 720 ? [345, 110] : [24, 100],
-      paddingBottomRight: width > 720 ? [120, 75] : [45, 52],
+      paddingBottomRight: width > 720 ? [120, 75] : [45, 90],
       maxZoom: width > 720 ? 14 : 13.5,
       animate: false,
     })
@@ -368,15 +382,33 @@ export function MissionMap(props: MissionMapProps) {
           : props.picker === 'rover' ? 'Touchez la carte pour choisir l’objectif du robot.'
             : props.picker === 'free' ? 'Touchez la carte pour choisir un point à explorer.' : 'Touchez une piste pour choisir la destination.'}
       </p>}
-      <div className="namib-basemaps" aria-label="Basemap">
-        <button type="button" aria-pressed={(!googleMode || reliefPicking) && basemap === 'satellite'} onClick={() => showLocal('satellite')}>Satellite</button>
-        <button type="button" aria-pressed={(!googleMode || reliefPicking) && basemap === 'streets'} onClick={() => showLocal('streets')}>Streets</button>
-        {googleKey && <>
-          <button type="button" aria-label="Google Satellite" aria-pressed={googleMode === 'satellite'}
-            onClick={() => selectGoogle('satellite')}>Google</button>
-          <button type="button" aria-label="Relief 3D" aria-pressed={googleMode === 'relief' && !reliefPicking} disabled={Boolean(props.picker)}
-            onClick={() => selectGoogle('relief')} lang="fr">Relief 3D</button>
-        </>}
+      <div className="namib-basemaps namib-layer-controls" role="group" aria-label="Basemap">
+        <div className="namib-basemaps-desktop">
+          <button type="button" aria-pressed={(!googleMode || reliefPicking) && basemap === 'satellite'} onClick={() => showLocal('satellite')}>Satellite</button>
+          <button type="button" aria-pressed={(!googleMode || reliefPicking) && basemap === 'streets'} onClick={() => showLocal('streets')}>Streets</button>
+          {googleKey && <>
+            <button type="button" aria-label="Google Satellite" aria-pressed={googleMode === 'satellite'}
+              onClick={() => selectGoogle('satellite')}>Google</button>
+            <button type="button" aria-label="Relief 3D" aria-pressed={googleMode === 'relief' && !reliefPicking} disabled={Boolean(props.picker)}
+              onClick={() => selectGoogle('relief')} lang="fr">Relief 3D</button>
+          </>}
+        </div>
+        <label className="namib-basemaps-phone" lang="fr">
+          <Icon name="layers" size={17} />
+          <select aria-label="Fond de carte" value={googleMode ? `google-${googleMode}` : basemap} onChange={(event) => {
+            const layer = event.currentTarget.value
+            if (layer === 'google-relief') selectGoogle('relief')
+            else if (layer === 'google-satellite') selectGoogle('satellite')
+            else showLocal(layer === 'streets' ? 'streets' : 'satellite')
+          }}>
+            <option value="satellite">Satellite</option>
+            <option value="streets">Pistes</option>
+            {googleKey && <>
+              <option value="google-satellite">Google Satellite</option>
+              <option value="google-relief" disabled={Boolean(props.picker)}>Relief 3D</option>
+            </>}
+          </select>
+        </label>
         <a href={earthUrl} target="_blank" rel="noreferrer" aria-label="Google Earth">Earth ↗</a>
       </div>
       {googleMode === 'relief' && remoteVisible && <div className="namib-basemaps namib-relief-tools" role="group" aria-label="Caméra 3D" lang="fr">
@@ -406,6 +438,16 @@ export function MissionMap(props: MissionMapProps) {
           <Icon name={expanded ? 'collapse' : 'expand'} />
         </button>
       </div>
+      {props.onPickDestination && <button type="button" className="namib-map-destination" lang="fr"
+        aria-label={props.picker ? 'Annuler le point sur la carte' : 'Choisir une destination sur la carte'}
+        aria-pressed={Boolean(props.picker)} onClick={props.onPickDestination}>
+        <Icon name={props.picker ? 'close' : 'pin'} size={17} /> {props.picker ? 'Annuler' : 'Destination'}
+      </button>}
+      {Boolean(props.discovered?.length) && (
+        <button type="button" className="namib-scout-reports" lang="fr" onClick={props.onHazards}>
+          <Icon name="alert" size={17} /> {props.discovered?.length} {props.discovered?.length === 1 ? 'signalement' : 'signalements'}
+        </button>
+      )}
       <div className="namib-map-legend" aria-label="Route legend">
         {props.elapsed > 0 && <span><i className="namib-line-sample is-traveled" />Traveled</span>}
         {props.elapsed < timing.arrival && <span><i className="namib-line-sample" />Remaining</span>}
