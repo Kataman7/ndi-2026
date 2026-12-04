@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { observation, routeProgress, routes, type ActorId, type Coordinate } from './mission'
 import type { MissionMapProps } from './MissionMap'
 import { actorNames, actors } from './mapActors'
+import { scoutHazards } from './scoutHazards'
 import { authFailureEvent, latLng, loadMaps, type GoogleMapControls } from './googleMapsLoader'
 
 export type GoogleReliefControls = GoogleMapControls & {
@@ -23,6 +24,7 @@ type Scene = {
   alternate: google.maps.maps3d.Polyline3DElement
   pins: Map<ActorId, google.maps.maps3d.Marker3DInteractiveElement>
   sighting: google.maps.maps3d.Marker3DInteractiveElement
+  hazards: google.maps.maps3d.Marker3DInteractiveElement[]
   destination: google.maps.maps3d.Marker3DElement
   roverTarget: google.maps.maps3d.Marker3DElement
 }
@@ -114,9 +116,10 @@ export const GoogleReliefMap = forwardRef<GoogleReliefControls, Props>(function 
       const remaining = line('#4687ff')
       const alternate = line('#ffce85')
       const sighting = marker('Observation CH2019', { text: '!', color: '#995100' }, () => latest.current.onObservation())
+      const hazards = scoutHazards.map(({ title }) => marker(title, { text: '!', color: '#995100' }, () => latest.current.onHazards?.()))
       const destination = new Marker3DElement({ label: 'Destination' })
       const roverTarget = new Marker3DElement({ label: 'Objectif robot' })
-      scene.current = { map, traveled, remaining, alternate, pins, sighting, destination, roverTarget }
+      scene.current = { map, traveled, remaining, alternate, pins, sighting, hazards, destination, roverTarget }
       container.append(map)
     }).catch(unavailable)
 
@@ -154,6 +157,7 @@ export const GoogleReliefMap = forwardRef<GoogleReliefControls, Props>(function 
     updateLine(active.alternate, comparison ?? [])
     for (const [id, pin] of active.pins) placePin(pin, props.positions[id])
     placePin(active.sighting, props.reported ? observation.position : undefined)
+    scoutHazards.forEach(({ id, position }, index) => placePin(active.hazards[index], props.discovered?.includes(id) ? position : undefined))
     placePin(active.destination, props.destinationPin)
     placePin(active.roverTarget, props.roverTarget)
   }, [ready, props])

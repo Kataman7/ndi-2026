@@ -39,6 +39,7 @@ Chaque chantier = un module backend + une page front, pour travailler en parall�
 | **Alertes** | `app/alerts.py` | `components/AlertBanner.tsx` | règles (coup de chaleur, déshydratation, tempête, serpent, batterie), acquittement |
 | **Check-list & sorties** | `app/checklist.py` | `pages/Checklist.tsx` | protocoles quotidiens/hebdo, vérification du sac avant de quitter le camp |
 | **Télé-assistance vie** | `app/vigilance.py`, `app/hq.py` | `pages/Vigilance.tsx`, `pages/HQ.tsx` | test de réaction, référence personnelle, synthèse QG « Star Command » |
+| **Télé-assistance vie : bodyHealth** | `app/bodyhealth*.py` | `bodyhealth/` (page `#/bodyhealth`) | constantes, corps 3D (repli 2D sans WebGL), incidents et premiers secours, escalade auto, SOS, météo |
 
 Socle commun :
 
@@ -63,6 +64,11 @@ Socle commun :
 | POST | `/api/sortie/check` | prêt à partir ? manquants, batteries, eau, poids |
 | GET | `/api/vigilance` · POST `/api/vigilance/tests` | tests de réaction |
 | GET | `/api/hq/summary` | synthèse QG : nominal / attention / danger |
+| GET | `/api/bodyhealth` | bodyHealth : constantes, risque, zones du corps, incidents et premiers secours (texte pour curl) |
+| GET | `/api/bodyhealth/history?points=` · `/api/bodyhealth/weather` | tendances toutes les 10 min · météo avec alertes tempête / chaleur |
+| POST | `/api/bodyhealth/sensor` · `/scenario` · `/reset` | bracelet relié ou non, scénarios de démo, retour aux capteurs |
+| POST | `/api/bodyhealth/incidents/{id}/ack` · `/resolve` | « Je vais bien » (stoppe l'escalade de 15 s) · résoudre |
+| GET/POST | `/api/bodyhealth/sos` · POST `/sos/{id}/ack` | journal SOS / SOS manuel vers le QG · acquitter |
 | GET | `/api/admin/logs`, `/api/admin/logs/stats` | explorateur de logs |
 | POST | `/api/debug/fail?kind=` | démo : `error`, `db`, `panic` |
 | POST | `/mcp` | serveur MCP |
