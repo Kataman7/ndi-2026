@@ -14,6 +14,7 @@
   "dependencies": {
     "@fontsource-variable/fraunces": "5.3.0",
     "@fontsource-variable/manrope": "5.3.0",
+    "gsap": "3.15.1",
     "leaflet": "1.9.4",
     "open-anatomy-3d": "0.1.0",
     "preact": "^10.29.8",
