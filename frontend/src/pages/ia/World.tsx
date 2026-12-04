@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import type { McpEvent, Snapshot } from '../../api'
+import type { Snapshot } from '../../api'
 import { Desert } from './Desert'
-import { stopIndex, STOPS, type StopId } from './gates'
-import { Icon } from './icons'
 import type { Pins, Stage } from './world/stage'
-import { fresh } from './world/trail'
 
 // The scene at the top of the page. Where the browser can draw in 3D, it is a relief model of
 // the mission map that a person can turn; everywhere else it is the drawn desert, which also
@@ -15,16 +12,8 @@ type Props = {
   snap: Snapshot | null
   colours: Record<string, string>
   night: number
-  events: McpEvent[] // the activity of the assistants, newest first
   cut: boolean // the AI link is cut
-  selected: StopId | null
-  onSelect: (stop: StopId | null) => void
-  waiting: number // proposals that wait for a person
-  audit: Audit | null // the audit of the defences, while it runs and just after
-  shows: number // goes up each time something worth watching begins on the model
 }
-
-export type Audit = { running: true } | { running: false; held: number; total: number }
 
 // Three ways to look at the place, offered in a switch like the cockpit's own.
 const VIEWS = [
@@ -70,12 +59,11 @@ const canModel = () =>
   'WebGL2RenderingContext' in window &&
   !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-export function World({ hour, snap, colours, night, events, cut, selected, onSelect, waiting, audit, shows }: Props) {
+export function World({ hour, snap, colours, night, cut }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const stage = useRef<Stage | null>(null)
   const held = useRef<{ x: number; y: number } | null>(null)
-  const seen = useRef<number | null>(null)
   const [able] = useState(canModel)
   const asked = useRef(keptView() === 'relief' || keptView() === 'ciel') // the person chose the model themselves
   const [view, setView] = useState<View>(() => (able ? (keptView() ?? 'relief') : 'dessin'))
@@ -135,18 +123,8 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
       wind: env?.wind_kmh ?? 15,
       walking: snap?.vitals.activity === 'marche',
       cut,
-      waiting,
     })
-  }, [live, hour, colours, night, snap, cut, waiting])
-
-  // Every new request of an assistant leaves the relay as a light on the track. On arrival,
-  // only the latest one is replayed.
-  useEffect(() => {
-    if (!live) return
-    const news = fresh(events, seen.current)
-    seen.current = news.seen
-    for (const one of news.signals) stage.current?.signal(one)
-  }, [live, events])
+  }, [live, hour, colours, night, snap, cut])
 
   // « Vu du ciel » lifts the eye above the model.
   useEffect(() => {
@@ -165,30 +143,17 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
     }
   }
 
-  // Choosing a checkpoint flies the eye to it; the audit is watched from behind the relay.
-  useEffect(() => {
-    if (live) stage.current?.focus(selected ? stopIndex(selected) : null)
-  }, [live, selected])
-  const auditing = audit !== null
-  useEffect(() => {
-    if (live) stage.current?.watch(auditing)
-  }, [live, auditing])
-
-  // When the audit or the replay begins, the page comes back up to the model: that is where it happens.
-  useEffect(() => {
-    if (live && shows > 0) box.current?.closest('.ia-hero')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-  }, [live, shows])
-
-  // The whole top of the page can fill the screen, for a projector.
+  // The whole top of the page, the scene and the line of defense under it, can fill the screen
+  // for a projector.
   const fill = () => {
-    const hero = box.current?.closest('.ia-hero')
+    const top = box.current?.closest('.ia-top')
     if (document.fullscreenElement) void document.exitFullscreen?.()
-    else void hero?.requestFullscreen?.()
+    else void top?.requestFullscreen?.()
   }
 
   // Drag the ground to turn the model; the sun has its own handle.
   const hold = (e: PointerEvent<HTMLDivElement>) => {
-    if (drawn || (e.target as Element).closest('.sky-body, .pin-stop, .view-switch')) return
+    if (drawn || (e.target as Element).closest('.sky-body, .view-switch')) return
     held.current = { x: e.clientX, y: e.clientY }
   }
   const drag = (e: PointerEvent<HTMLDivElement>) => {
@@ -232,18 +197,6 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
           )}
         </div>
       )}
-      {live && !drawn && audit && (
-        <p className="scene-caption is-audit" aria-hidden="true">
-          <strong>Audit des défenses</strong>
-          {audit.running ? 'le serveur s’attaque lui-même…' : `${audit.total} attaques lancées, ${audit.held} repoussées`}
-        </p>
-      )}
-      {live && !drawn && !audit && selected && (
-        <p className="scene-caption" aria-hidden="true">
-          <strong>{STOPS[stopIndex(selected)].label}</strong>
-          {STOPS[stopIndex(selected)].role}
-        </p>
-      )}
       {live && !drawn && (
         <div className="pins" aria-hidden="true">
           {Object.entries(labels(snap)).map(([id, [name, reading, more]]) => (
@@ -254,22 +207,6 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
                 {more && <u>{more}</u>}
               </b>
             </span>
-          ))}
-          {STOPS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              tabIndex={-1}
-              className={`pin pin-stop${selected === s.id ? ' is-open' : ''}${s.id === 'humain' && waiting > 0 ? ' is-waiting' : ''}`}
-              data-pin={`stop-${s.id}`}
-              hidden
-              onClick={() => onSelect(selected === s.id ? null : s.id)}
-            >
-              <span>
-                <Icon name={s.id} size={15} />
-              </span>
-              {s.id === 'humain' && waiting > 0 && <em>{waiting}</em>}
-            </button>
           ))}
           <div className="sky-body sun-handle" data-pin="sun" hidden />
         </div>

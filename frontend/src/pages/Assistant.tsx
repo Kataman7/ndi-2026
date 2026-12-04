@@ -3,12 +3,12 @@ import { api, type McpEvent } from '../api'
 import { McpProposals } from '../components/McpProposals'
 import { usePoll } from '../usePoll'
 import { HumanControls } from './ia/HumanControls'
-import { endsAt, journey, STOPS, type StopId } from './ia/gates'
+import { endsAt, journey, STOPS, type Audit, type StopId } from './ia/gates'
 import { palette } from './ia/palette'
 import './ia/ia.css'
 import { Ridge } from './ia/Ridge'
 import { localTime, namibHour, phase, windSeconds } from './ia/scene'
-import { World, type Audit } from './ia/World'
+import { World } from './ia/World'
 
 const CALLERS: Record<string, string> = {
   operateur: 'clé opérateur',
@@ -161,7 +161,6 @@ function useNamibHour(serverTime: string | undefined): number {
   return namibHour(serverTime ?? now)
 }
 
-const NO_EVENTS: McpEvent[] = []
 const TOUR_MS = 3600
 
 // The scene's clock can be taken in hand: drag the sun, move the slider, or play a whole day.
@@ -196,9 +195,8 @@ export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: numbe
   const { data: snap } = usePoll(api.cockpit, 10_000)
   const { data: desk } = usePoll(api.mcpActions, 3000)
   const waiting = desk?.actions.filter((a) => a.status === 'en_attente').length ?? 0
-  // The audit of the defences is watched on the model, and stays on screen a few seconds after.
+  // The audit of the defences is watched on the track, and stays on screen a few seconds after.
   const [audit, setAudit] = useState<Audit | null>(null)
-  const [shows, setShows] = useState(0) // how many times something worth watching began on the model
   const auditOver = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const followAudit = (next: Audit | null) => {
     clearTimeout(auditOver.current)
@@ -261,6 +259,7 @@ export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: numbe
 
   return (
     <section className="ia-room" data-phase={phase(hour)} data-sky={colours.sky} data-ground={colours.ground} style={style}>
+      <div className="ia-top">
       <header
         className="ia-hero"
         ref={hero}
@@ -274,16 +273,13 @@ export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: numbe
           snap={snap}
           colours={colours.vars}
           night={colours.night}
-          events={feed?.events ?? NO_EVENTS}
           cut={info?.link_active === false}
-          selected={focus}
-          onSelect={choose}
-          waiting={waiting}
-          audit={audit}
-          shows={shows}
         />
         <div className="ia-hero-text">
-          <h1>Liaison IA</h1>
+          <div className="ia-title">
+            <h1>Liaison IA</h1>
+            <p>Le serveur MCP de la mission, sous contrôle humain</p>
+          </div>
           <div className="ia-card">
             <ul className="ia-facts" aria-label="Le Namib en ce moment">
               {info && (
@@ -340,18 +336,21 @@ export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: numbe
       </header>
 
       <div className="ia-trail">
-        <p className="ia-lede">
-          Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et rien
-          ne s'écrit sans votre clic sur « Valider ».
-        </p>
         {error && <p className="error">Liaison interrompue : {error}</p>}
         <Ridge
-          latest={events[0] ?? null}
+          events={events}
           byOutcome={feed?.by_outcome ?? {}}
           cut={info?.link_active === false}
           selected={focus}
           onSelect={choose}
+          waiting={waiting}
+          audit={audit}
         />
+        <p className="ia-lede">
+          Une IA peut lire le cockpit et proposer des alertes. Chaque demande suit cette piste de contrôles, et rien
+          ne s'écrit sans votre clic sur « Valider ».
+        </p>
+      </div>
       </div>
 
       <McpProposals variant="page" />
@@ -362,7 +361,7 @@ export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: numbe
         endpoint={endpoint}
         onChange={refreshInfo}
         onAudit={followAudit}
-        onWatch={() => setShows((n) => n + 1)}
+        onWatch={() => hero.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })}
       />
 
       <div className="ia-columns">

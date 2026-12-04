@@ -1,4 +1,4 @@
-import type { Audit } from './World'
+import type { Audit } from './gates'
 import { useState } from 'react'
 import { api, type JuryKey, type SelfTest } from '../../api'
 import { getPin, setPin as rememberPin } from '../../pin'

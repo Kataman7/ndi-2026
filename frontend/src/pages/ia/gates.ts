@@ -1,4 +1,4 @@
-import type { McpOutcome } from '../../api'
+import type { McpEvent, McpOutcome } from '../../api'
 
 // The path every assistant request travels on the server, in order. Each checkpoint can stop it.
 export const STOPS = [
@@ -61,9 +61,31 @@ const COUNTED: Record<StopId, { outcomes: McpOutcome[]; words: [string, string] 
   cockpit: { outcomes: ['ok', 'connexion', 'confirme', 'injection_neutralisee'], words: ['aboutie', 'abouties'] },
 }
 
-// « 3 bloquées » under each checkpoint, from the server's tallies by outcome.
+// How many requests a checkpoint has counted, from the server's tallies by outcome.
+export const count = (id: StopId, byOutcome: Partial<Record<McpOutcome, number>>): number =>
+  COUNTED[id].outcomes.reduce((sum, o) => sum + (byOutcome[o] ?? 0), 0)
+
+// « 3 bloquées » under each checkpoint.
 export function tally(id: StopId, byOutcome: Partial<Record<McpOutcome, number>>): string {
-  const { outcomes, words } = COUNTED[id]
-  const n = outcomes.reduce((sum, o) => sum + (byOutcome[o] ?? 0), 0)
-  return `${n} ${n === 1 ? words[0] : words[1]}`
+  const n = count(id, byOutcome)
+  return `${n} ${COUNTED[id].words[n === 1 ? 0 : 1]}`
+}
+
+// The audit of the defences, while it runs and just after.
+export type Audit = { running: true } | { running: false; held: number; total: number }
+
+// A request on its way along the track: where it ends (0 at « IA », 1 at « Cockpit »), how it
+// ends, and how long it waits behind the ones that left before it.
+export type Packet = { id: number; to: number; tone: Journey['tone']; wait: number }
+
+const SPACING = 0.22 // seconds between two requests leaving
+
+// The requests to send down the track when the activity feed (newest first) is read again:
+// everything newer than the last one seen, oldest first. The first time, only the latest.
+export function arrivals(events: McpEvent[], seen: number | null): Packet[] {
+  const news = seen === null ? events.slice(0, 1) : events.filter((e) => e.id > seen).slice(0, 14)
+  return news.reverse().map((e, i) => {
+    const j = journey(e.outcome)
+    return { id: e.id, to: stopIndex(j.stop) / (STOPS.length - 1), tone: j.tone, wait: i * SPACING }
+  })
 }

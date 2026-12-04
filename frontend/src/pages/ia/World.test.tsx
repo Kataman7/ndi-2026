@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { McpEvent } from '../../api'
 import { with3d } from '../../test/fakeGl'
 import { proposals, serveApi, snapshot } from '../../test/fixtures'
 import { Assistant } from '../Assistant'
@@ -22,7 +21,7 @@ const sized = () => {
 
 const look = (hour: number) => {
   const p = palette(hour)
-  return { hour, colours: p.vars, night: p.night, events: [] as McpEvent[], cut: false, selected: null, onSelect: () => {}, waiting: 0, audit: null, shows: 0 }
+  return { hour, colours: p.vars, night: p.night, cut: false }
 }
 
 describe('the scene at the top of the IA page', () => {
@@ -219,78 +218,22 @@ describe('the scene at the top of the IA page', () => {
     expect(painted()).toBe(3)
   })
 
-  it('flies to a checkpoint when its sign is clicked, and sends requests down the track', async () => {
+  it('keeps the checkpoints off the model, and keeps drawing when the link is cut', async () => {
     const gpu = with3d()
     sized()
-    const chosen = vi.fn()
-    const event = (id: number, outcome: McpEvent['outcome']): McpEvent => ({ id, at: '', name: 'x', caller: 'ia', outcome, duration_ms: 1, detail: null })
-    const { container, rerender } = render(<World {...look(13)} snap={snapshot} onSelect={chosen} />)
-    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
-    await gpu.settle()
-    for (let i = 0; i < 220; i++) gpu.frame(40)
-    const sign = container.querySelector('[data-pin="stop-cle"]') as HTMLElement
-    expect(sign.getAttribute('tabindex')).toBe('-1') // the keyboard path is the trail below the scene
-    const home = sign.style.transform
-    expect(container.querySelector('.scene-caption')).toBeNull()
-
-    fireEvent.click(sign)
-    expect(chosen).toHaveBeenLastCalledWith('cle')
-    rerender(<World {...look(13)} snap={snapshot} onSelect={chosen} selected="cle" cut events={[event(2, 'refuse'), event(1, 'ok')]} />)
-    await gpu.settle()
-    for (let i = 0; i < 60; i++) gpu.frame(40)
-    expect(sign.className).toContain('is-open')
-    expect(container.querySelector('.scene-caption')?.textContent).toBe('Cléclé valide, et clé opérateur pour proposer')
-    expect(sign.style.transform).not.toBe(home) // the eye has moved: the sign is elsewhere on screen
-    fireEvent.click(sign)
-    expect(chosen).toHaveBeenLastCalledWith(null)
-
-    // New requests keep coming; the model keeps drawing.
-    rerender(<World {...look(13)} snap={snapshot} onSelect={chosen} events={Array.from({ length: 14 }, (_, i) => event(20 - i, i % 2 ? 'ok' : 'injection_neutralisee'))} />)
-    await gpu.settle()
-    for (let i = 0; i < 220; i++) gpu.frame(40)
-    expect(sign.style.transform).toBe(home) // and the eye is back home
-  })
-
-  it('filters the logbook when a sign of the 3D model is clicked', async () => {
-    with3d()
-    serveApi()
-    const { container } = render(<Assistant />)
-    await screen.findByText(/il faut la clé opérateur\./)
-    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
-    expect(container.querySelectorAll('.ia-log li')).toHaveLength(3)
-    fireEvent.click(container.querySelector('[data-pin="stop-cle"]') as Element)
-    await vi.waitFor(() => expect(container.querySelectorAll('.ia-log li')).toHaveLength(1))
-  })
-
-  it('shows on the model that a proposal waits for a person, and where the audit is watched from', async () => {
-    const gpu = with3d()
-    sized()
+    const painted = () => gpu.draws.filter((d) => d === 'elements').length
     const { container, rerender } = render(<World {...look(13)} snap={snapshot} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     await gpu.settle()
     for (let i = 0; i < 220; i++) gpu.frame(40)
-    const human = container.querySelector('[data-pin="stop-humain"]') as HTMLElement
-    const home = human.style.transform
-    expect(human.querySelector('em')).toBeNull()
-
-    rerender(<World {...look(13)} snap={snapshot} waiting={2} cut />)
+    expect(container.querySelector('[data-pin^="stop-"]')).toBeNull() // they are on the track under the scene
+    const camp = (container.querySelector('.pin-camp') as HTMLElement).style.transform
+    const before = painted()
+    rerender(<World {...look(13)} snap={snapshot} cut />)
     await gpu.settle()
     for (let i = 0; i < 30; i++) gpu.frame(40)
-    expect(human.className).toContain('is-waiting')
-    expect(human.querySelector('em')?.textContent).toBe('2')
-
-    rerender(<World {...look(13)} snap={snapshot} audit={{ running: true }} />)
-    expect(container.querySelector('.scene-caption.is-audit')?.textContent).toBe('Audit des défensesle serveur s’attaque lui-même…')
-    await gpu.settle()
-    for (let i = 0; i < 120; i++) gpu.frame(40)
-    expect(human.style.transform).not.toBe(home) // the eye went behind the relay
-    rerender(<World {...look(13)} snap={snapshot} audit={{ running: false, held: 13, total: 13 }} />)
-    expect(container.querySelector('.scene-caption')?.textContent).toBe('Audit des défenses13 attaques lancées, 13 repoussées')
-    rerender(<World {...look(13)} snap={snapshot} />)
-    await gpu.settle()
-    for (let i = 0; i < 220; i++) gpu.frame(40)
-    expect(human.style.transform).toBe(home)
-    expect(container.querySelector('.scene-caption')).toBeNull()
+    expect(painted()).toBeGreaterThan(before)
+    expect((container.querySelector('.pin-camp') as HTMLElement).style.transform).toBe(camp) // the eye stays home
   })
 
   it('tells more about the explorer and the robots on their labels', async () => {
@@ -313,7 +256,8 @@ describe('the scene at the top of the IA page', () => {
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }))
     expect(enter).toHaveBeenCalledTimes(1)
-    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: container.querySelector('.ia-hero') })
+    expect(enter.mock.instances[0]).toBe(container.querySelector('.ia-top')) // the scene and the line of defense under it
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: container.querySelector('.ia-top') })
     fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }))
     expect(leave).toHaveBeenCalledTimes(1)
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
@@ -321,10 +265,10 @@ describe('the scene at the top of the IA page', () => {
     // The page also says in words what the model shows: a proposal waits, and the pulse of the link.
     expect(await screen.findByText(/proposition(s)? attend/)).toBeTruthy()
     expect(screen.getByRole('img', { name: /^Activité des IA : \d+ demandes, dont \d+ refusées$/ })).toBeTruthy()
-    await vi.waitFor(() => expect(container.querySelector('.pin-stop.is-waiting')).toBeTruthy())
+    await vi.waitFor(() => expect(container.querySelector('.ridge-stop.is-asked')).toBeTruthy())
   })
 
-  it('shows the audit of the defences on the model, then lets go', async () => {
+  it('shows the audit of the defences on the line of defense, then lets go', async () => {
     with3d()
     setPin('sable-et-cactus-2026')
     serveApi({
@@ -335,9 +279,10 @@ describe('the scene at the top of the IA page', () => {
     const { container } = render(<Assistant auditMs={150} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     fireEvent.click(await screen.findByRole('button', { name: 'Tester les défenses' }))
-    await vi.waitFor(() => expect(container.querySelector('.scene-caption.is-audit')?.textContent).toContain('13 attaques lancées, 13 repoussées'))
-    expect(seen).toHaveBeenCalled() // the page came back up to the model, where the audit is played
-    await vi.waitFor(() => expect(container.querySelector('.scene-caption')).toBeNull())
+    const caption = () => container.querySelector('.ridge figcaption')?.textContent ?? ''
+    await vi.waitFor(() => expect(caption()).toContain('13 attaques lancées, 13 repoussées'))
+    expect(seen).toHaveBeenCalled() // the page came back up to the scene and its track, where the audit is played
+    await vi.waitFor(() => expect(caption()).not.toContain('Audit'))
   })
 
   it('takes a person on a guided tour of the seven checkpoints', async () => {
