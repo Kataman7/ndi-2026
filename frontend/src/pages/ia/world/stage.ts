@@ -19,6 +19,10 @@ export type Look = {
   walking: boolean
   cut: boolean // the AI link is cut: the picture turns to red
 }
+export type Tone = 'ok' | 'blocked' | 'waiting' | 'flagged'
+// The colour of the flash says how the request ended: through, stopped, or waiting for a person.
+const FLASH: Record<Tone, number[]> = { ok: [0.5, 0.76, 1], blocked: [1, 0.26, 0.2], waiting: [1, 0.66, 0.3], flagged: [1, 0.66, 0.3] }
+const FLASH_S = 2.6 // how long a flash takes to die out
 export type Pin = { x: number; y: number; seen: boolean }
 export const PIN_IDS = ['sun', 'camp', 'summit', 'canyon', 'explorer', 'rover', 'scout'] as const
 export type Pins = Record<(typeof PIN_IDS)[number], Pin>
@@ -26,7 +30,9 @@ export type Stage = {
   show(look: Look): void
   resize(width: number, height: number): void
   turn(dx: number, dy: number): void
-  sway(px: number): void
+  sway(px: number, py: number): void // the pointer is on the model: the eye leans toward it
+  settle(): void // the pointer has left: the eye goes back to its slow swing
+  flash(tone: Tone): void // an assistant's request has ended: the mast of the camp answers with a flash
   rest(asleep: boolean): void
   insist(): void // the person asked for the model: never give it up for being slow
   overview(on: boolean): void // rise above the model and look at it as a map, north up
@@ -38,7 +44,9 @@ export type Stage = {
 const HOME = { eye: [1.24, 0.3, -0.84], target: [-1.32, 0.07, 0.72], fov: 34 } // looking a little down: the camp stands clear of the bar of instruments
 // The light swings wider than the disc does, so the dunes change sides through the day.
 const SWING = 3.6
-const TURN = { min: -0.5, max: 0.5, lift: 0.5 }
+const TURN = { min: -0.8, max: 0.8, lift: 0.7 }
+// Left alone, the eye is never quite still: a slow, slight swing that lets the depth of the place show.
+const IDLE = { turn: 0.009, rise: 0.01, pace: 0.21 }
 const GRID = 300
 const REACH = 10
 const NOON_LIT = hexToRgb('#f4a85f')
@@ -220,6 +228,24 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   const glowing = program(glsl.HALO_VERTEX, glsl.HALO_FRAGMENT, veil)
   glowing.setBlendFunc(gl.ONE, gl.ONE)
   new Mesh(gl, { geometry: halos, program: glowing, frustumCulled: false, renderOrder: 2 }).setParent(scene)
+  // The light at the top of the mast, seen by day as by night while it flashes.
+  const flashLook = new Float32Array(24)
+  const flashPower = { value: 0 }
+  const answering = new Program(gl, { vertex: glsl.HALO_VERTEX, fragment: glsl.HALO_FRAGMENT, uniforms: { ...u, uNight: flashPower }, cullFace: false, ...veil })
+  answering.setBlendFunc(gl.ONE, gl.ONE)
+  const answer = new Mesh(gl, {
+    geometry: new Geometry(gl, {
+      position: { size: 3, data: new Float32Array(Array.from({ length: 6 }, () => LAMPS.camp).flat()) },
+      corner: { size: 2, data: new Float32Array(corners) },
+      look: { size: 4, data: flashLook },
+    }),
+    program: answering,
+    frustumCulled: false,
+    renderOrder: 2,
+  })
+  answer.visible = false
+  answer.setParent(scene)
+  let flashed = -1e9 // when the mast last flashed, in seconds
   const light = (i: number, x: number, y: number, z: number) => {
     for (let k = 0; k < 6; k++) lampAt.set([x, y, z], i * 18 + k * 3)
   }
@@ -253,7 +279,9 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   let slow = 0 // slow pictures in a row
   let lean = false // the lighter model: no shadows cast by the dunes, no lens, no blown sand, fewer pixels
   const angle = { goal: 0, sway: 0 }
-  const lift = { goal: 0 }
+  const lift = { goal: 0, sway: 0 }
+  let alone = true // nobody's pointer is on the model
+  let calm = 0 // 0 while a person moves the eye, 1 once it has been left alone for a moment
   const pose = { eye: [...ARRIVAL.eye], target: [...ARRIVAL.target], shift: ARRIVAL.shift, clear: ARRIVAL.clear }
   const span = { left: 0, right: 0 } // bearings of the sun's course across the frame
   const probe = new Vec3()
@@ -269,7 +297,15 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     const s = Math.sin(turn)
     return { eye: [tx + dx * c - dz * s, ey + raise * 1.6, tz + dx * s + dz * c], target: [tx, ty - raise * 0.25, tz], shift: 0, clear: 0 }
   }
-  const wanted = () => (above ? fromTheSky(width > 700) : home(angle.goal + angle.sway, lift.goal))
+  const wanted = () => (above ? fromTheSky(width > 700) : home(angle.goal + angle.sway, lift.goal + lift.sway))
+  // The eye, swung a little around what it looks at.
+  const swung = (seconds: number) => {
+    const turn = IDLE.turn * calm * Math.sin(seconds * IDLE.pace)
+    const [dx, dz] = [pose.eye[0] - pose.target[0], pose.eye[2] - pose.target[2]]
+    const [c, s] = [Math.cos(turn), Math.sin(turn)]
+    const rise = IDLE.rise * calm * Math.sin(seconds * IDLE.pace * 0.7 + 1)
+    return { eye: [pose.target[0] + dx * c - dz * s, pose.eye[1] + rise, pose.target[2] + dx * s + dz * c], target: pose.target, shift: pose.shift }
+  }
   const aim = ({ eye, target, shift }: { eye: number[]; target: number[]; shift: number }) => {
     camera.projectionMatrix[8] = -shift // the lens slides so the map stands clear of the title
     camera.position.set(eye[0], eye[1], eye[2])
@@ -352,7 +388,11 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     light(4, actors.scout.position.x, actors.scout.position.y + LAMPS.scout, actors.scout.position.z)
     halos.attributes.position.needsUpdate = true
 
-    aim(pose)
+    const glow = Math.max(0, 1 - (seconds - flashed) / FLASH_S)
+    answer.visible = glow > 0
+    flashPower.value = glow * glow
+
+    aim(above ? pose : swung(seconds))
     u.uUnproject.value.inverse(camera.projectionViewMatrix)
 
     // Where things are on the page: the labels are pinned there, the sun can be grabbed there,
@@ -444,6 +484,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     const moving = gap > 0.0006
     storm += ((look?.storm ? 1 : 0) - storm) * (1 - Math.exp(-dt * 1.5))
     closed += ((look?.cut ? 1 : 0) - closed) * (1 - Math.exp(-dt * 6))
+    calm += ((alone ? 1 : 0) - calm) * (1 - Math.exp(-dt * 1.2))
     if (!dirty && !moving && time - painted < FRAME_MS) return
     dirty = false
     painted = time
@@ -468,8 +509,21 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
       angle.goal = Math.min(TURN.max, Math.max(TURN.min, angle.goal + dx * 0.0035))
       lift.goal = Math.min(TURN.lift, Math.max(0, lift.goal + dy * 0.003))
     },
-    sway(px) {
-      angle.sway = px * 0.035
+    sway(px, py) {
+      angle.sway = px * 0.04
+      lift.sway = (1 - py) * 0.018 // a pointer high on the model lifts the eye a little
+      alone = false
+      dirty = true
+    },
+    settle() {
+      angle.sway = 0
+      lift.sway = 0
+      alone = true
+    },
+    flash(tone) {
+      for (let k = 0; k < 6; k++) flashLook.set([...FLASH[tone], 0.3], k * 4)
+      answer.geometry.attributes.look.needsUpdate = true
+      flashed = last / 1000
       dirty = true
     },
     rest(sleep) {

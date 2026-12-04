@@ -169,7 +169,7 @@ describe('the scene at the top of the IA page', () => {
     const { container } = render(<World {...look(13)} snap={null} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     const box = container.querySelector('.world') as HTMLElement
-    box.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect
+    box.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 500 }) as DOMRect
     const camp = container.querySelector('.pin-camp') as HTMLElement
     const glide = () => {
       for (let i = 0; i < 220; i++) gpu.frame(40) // long enough for the eye to come to rest
@@ -178,7 +178,8 @@ describe('the scene at the top of the IA page', () => {
     await gpu.settle()
     const home = glide()
 
-    fireEvent.pointerMove(box, { clientX: 800 }) // the model sways a little with the pointer
+    expect(container.querySelector('.scene-hint')?.textContent).toBe('Drag to look around')
+    fireEvent.pointerMove(box, { clientX: 800, clientY: 100 }) // the eye leans toward the pointer, and stops swinging by itself
     const swayed = glide()
     expect(swayed).not.toBe(home)
 
@@ -186,11 +187,13 @@ describe('the scene at the top of the IA page', () => {
     fireEvent.pointerDown(container.querySelector('.sun-handle') as Element, { clientX: 800, clientY: 100 })
     fireEvent.pointerUp(box)
     expect(glide()).toBe(swayed)
+    expect(container.querySelector('.scene-hint')).toBeTruthy()
 
     // Dragging the ground does.
     fireEvent.pointerDown(container.querySelector('canvas') as Element, { clientX: 800, clientY: 300 })
     fireEvent.pointerMove(box, { clientX: 920, clientY: 260 })
     fireEvent.pointerLeave(box)
+    expect(container.querySelector('.scene-hint')).toBeNull() // the person knows how, now
     const turned = glide()
     expect(turned).not.toBe(swayed)
     const x = (transform: string) => Number(/translate\(([-\d.]+)px/.exec(transform)?.[1])
@@ -227,13 +230,44 @@ describe('the scene at the top of the IA page', () => {
     await gpu.settle()
     for (let i = 0; i < 220; i++) gpu.frame(40)
     expect(container.querySelector('[data-pin^="stop-"]')).toBeNull() // they are on the track under the scene
-    const camp = (container.querySelector('.pin-camp') as HTMLElement).style.transform
+    const at = () => /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec((container.querySelector('.pin-camp') as HTMLElement).style.transform)!.slice(1).map(Number)
+    const camp = at()
     const before = painted()
     rerender(<World {...look(13)} snap={snapshot} cut />)
     await gpu.settle()
     for (let i = 0; i < 30; i++) gpu.frame(40)
     expect(painted()).toBeGreaterThan(before)
-    expect((container.querySelector('.pin-camp') as HTMLElement).style.transform).toBe(camp) // the eye stays home
+    // The eye stays home. Left alone, it only swings a little, slowly: enough for the depth to show.
+    const later = at()
+    expect(later).not.toEqual(camp)
+    expect(Math.hypot(later[0] - camp[0], later[1] - camp[1])).toBeLessThan(15)
+  })
+
+  it('answers every request of an assistant with a flash on the mast of the camp', async () => {
+    const gpu = with3d()
+    sized()
+    const { container, rerender } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    await gpu.settle()
+    for (let i = 0; i < 220; i++) gpu.frame(40)
+    const drawn = () => {
+      const before = gpu.draws.length
+      gpu.frame(40)
+      return gpu.draws.length - before
+    }
+    const quiet = drawn()
+    rerender(<World {...look(13)} snap={snapshot} beat={{ id: 7, tone: 'blocked' }} />)
+    await gpu.settle()
+    expect(drawn()).toBe(quiet + 1) // one more light in the picture
+    for (let i = 0; i < 80; i++) gpu.frame(40)
+    expect(drawn()).toBe(quiet) // and it dies out
+    // The same request read again does not flash again; the next one does.
+    rerender(<World {...look(13)} snap={snapshot} beat={{ id: 7, tone: 'blocked' }} />)
+    await gpu.settle()
+    expect(drawn()).toBe(quiet)
+    rerender(<World {...look(13)} snap={snapshot} beat={{ id: 8, tone: 'ok' }} />)
+    await gpu.settle()
+    expect(drawn()).toBe(quiet + 1)
   })
 
   it('tells more about the explorer and the robots on their labels', async () => {

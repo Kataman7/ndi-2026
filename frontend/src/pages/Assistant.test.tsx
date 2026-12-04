@@ -12,7 +12,7 @@ describe('<Assistant />', () => {
   it('draws the latest request on the line of defense and logs every request', async () => {
     serveApi()
     const { container } = render(<Assistant />)
-    expect(await screen.findByText(/blocked: the operator key is needed\./)).toBeTruthy()
+    expect(await screen.findByText(/blocked, the operator key is needed\./)).toBeTruthy()
     expect(container.querySelector('.ridge-stop.is-blocked')?.textContent).toContain('Key')
     expect(container.querySelector('.ridge-packet.tone-blocked')).toBeTruthy()
     expect(screen.getByText('1 blocked')).toBeTruthy()

@@ -65,6 +65,7 @@
 /* ───────── Hero: the scene, the title in the sky, a slim bar of instruments ───────── */
 .ia-hero {
   position: relative; display: flex; flex-direction: column; min-height: clamp(520px, calc(100vh - 13.5rem), 820px); overflow: hidden;
+  border-radius: 0 0 28px 28px;
   margin: 0 calc(-1 * var(--gutter)); background: var(--sky-mid); color: var(--hero-ink);
 }
 .world { position: absolute; inset: 0; }
@@ -89,6 +90,14 @@
 .ia-top:fullscreen .ia-hero { flex: 1; min-height: 0; }
 .ia-room .view-switch a.view-link { flex-basis: 100%; padding: 5px 12px 4px; font-size: .8rem; font-weight: 400; text-align: right; }
 .world.is-sky .pin-explorer, .world.is-sky .pin-rover, .world.is-sky .pin-scout { display: none; }
+/* How to move the model, said once, until a person does */
+.scene-hint {
+  position: absolute; z-index: 2; left: var(--gutter); top: 9.6rem; margin: 0; padding: 3px 11px; border-radius: 999px;
+  background: rgba(21, 21, 21, .8); color: #fff; font-size: .72rem; letter-spacing: -.01em; pointer-events: none;
+  animation: hint 9s 2.5s var(--ease) both;
+}
+@keyframes hint { 0%, 100% { opacity: 0; translate: 0 -4px; } 8%, 82% { opacity: 1; translate: 0 0; } }
+.world.is-sky .scene-hint { display: none; }
 .pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sun-handle {
   position: absolute; left: 0; top: 0; width: 104px; height: 104px; margin: -52px 0 0 -52px;
@@ -121,6 +130,11 @@
 }
 .ia-hero-text > * { pointer-events: auto; }
 .ia-title p { margin: .7rem 0 0; font-size: 1rem; letter-spacing: -.01em; opacity: .85; }
+/* Depth: the title and the instruments are layers in front of the scene, and shift against it with the pointer */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .ia-title { translate: calc(var(--px, 0) * -7px) 0; transition: translate .5s var(--ease); }
+  .ia-card { translate: calc(var(--px, 0) * 4px) 0; transition: translate .5s var(--ease); }
+}
 /* The instruments: a slim bar of frosted glass at the foot of the scene */
 .ia-card {
   display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1.25rem; max-width: 64rem; padding: .7rem .9rem;
@@ -291,8 +305,9 @@
 .ridge-stop { display: grid; justify-items: center; text-align: center; }
 .ia-room .ridge-node {
   position: relative; display: grid; place-items: center; width: 44px; height: 44px; min-height: 0; padding: 0; border-radius: 50%;
-  background: #fff; color: var(--ink); border: 1px solid rgba(21, 21, 21, .18); box-shadow: 0 6px 16px rgba(21, 40, 64, .08);
-  transition: transform .2s var(--ease), background-color .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease);
+  background: linear-gradient(180deg, #fff, #f0f4f9); color: var(--ink); border: 1px solid rgba(21, 21, 21, .16);
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 3px rgba(21, 40, 64, .06), 0 1px 2px rgba(21, 40, 64, .1), 0 10px 18px -8px rgba(21, 40, 64, .3);
+  transition: transform .2s var(--ease), translate .6s var(--ease), background-color .3s var(--ease), border-color .3s var(--ease), color .3s var(--ease);
 }
 .ia-room .ridge-node:hover { background: var(--sage); transform: translateY(-2px); }
 .ridge-stop.is-passed .ridge-node { border-color: var(--ink); }
@@ -313,18 +328,29 @@
 .ridge-packet {
   --run: calc(.45s + var(--to) * 1.1s);
   position: absolute; z-index: 2; left: calc(100% / 14); top: 22px; width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%;
-  background: var(--clay); border: 2px solid #fff; box-shadow: 0 0 0 4px rgba(153, 182, 210, .45), 0 3px 8px rgba(21, 40, 64, .3);
+  background: radial-gradient(circle at 35% 30%, #cfe1f2, var(--clay) 62%); border: 2px solid #fff; box-shadow: 0 0 0 4px rgba(153, 182, 210, .45), 0 6px 10px -2px rgba(21, 40, 64, .4);
   translate: calc(var(--to) * 600cqw / 7) 0; pointer-events: none;
   animation: ridge-run var(--run) var(--ease) var(--wait) both, ridge-fade .5s calc(var(--wait) + var(--run) + .15s) ease-out forwards;
 }
-.ridge-packet.tone-blocked { background: var(--oxide); box-shadow: 0 0 0 4px rgba(179, 38, 30, .22), 0 3px 8px rgba(21, 40, 64, .3); }
-.ridge-packet.tone-waiting, .ridge-packet.tone-flagged { background: var(--amber); box-shadow: 0 0 0 4px rgba(138, 85, 54, .22), 0 3px 8px rgba(21, 40, 64, .3); }
+.ridge-packet.tone-blocked { background: radial-gradient(circle at 35% 30%, #f2b3ad, var(--oxide) 62%); box-shadow: 0 0 0 4px rgba(179, 38, 30, .22), 0 6px 10px -2px rgba(21, 40, 64, .4); }
+.ridge-packet.tone-waiting, .ridge-packet.tone-flagged { background: radial-gradient(circle at 35% 30%, #e6c7b3, var(--amber) 62%); box-shadow: 0 0 0 4px rgba(138, 85, 54, .22), 0 6px 10px -2px rgba(21, 40, 64, .4); }
 @keyframes ridge-run { from { translate: 0 0; opacity: 0; } 12% { opacity: 1; } }
 @keyframes ridge-fade { to { opacity: 0; scale: 2.6; } }
 @media (prefers-reduced-motion: no-preference) {
   .ridge-stop.is-asked .ridge-node { animation: ridge-wait 1.6s ease-in-out infinite; }
 }
 @keyframes ridge-wait { 50% { box-shadow: 0 0 0 9px rgba(138, 85, 54, .2); } }
+
+/* Depth: the card leans a little toward the pointer, its shadow slides the other way, and the checkpoints
+   shift as things standing above it would */
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .ridge {
+    transform: perspective(1400px) rotateX(calc(var(--ty, 0) * -2deg)) rotateY(calc(var(--tx, 0) * 2.4deg));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .9), calc(var(--tx, 0) * -12px) calc(14px + var(--ty, 0) * -8px) 40px rgba(21, 40, 64, .1);
+    transition: transform .6s var(--ease), box-shadow .6s var(--ease);
+  }
+  .ridge-node { translate: calc(var(--tx, 0) * -3px) calc(var(--ty, 0) * -2px); }
+}
 
 /* Link cut: a barrier across the track, everything beyond it fades */
 .ridge.is-cut .ridge-track::before { opacity: .35; }
@@ -392,10 +418,10 @@
 .seal { display: flex; align-items: center; gap: .9rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px dashed var(--line); }
 .seal p { margin: 0; font-size: .92rem; }
 .wax { flex: none; filter: drop-shadow(0 3px 3px #0004); }
-.wax polygon { fill: #a82f22; }
+.wax polygon { fill: var(--clay); }
 .wax circle { fill: none; stroke: #ffffff59; stroke-width: 1.4; }
 .wax path { fill: none; stroke: #fff4e6; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.seal.is-broken .wax polygon { fill: #5d5560; }
+.seal.is-broken .wax polygon { fill: var(--oxide); }
 .seal.is-broken p { color: var(--oxide); font-weight: 500; }
 
 /* ───────── Logbook and equipment ───────── */
@@ -410,7 +436,7 @@
 .ia-log { list-style: none; margin: 0; padding: 0; }
 .ia-log li { display: grid; grid-template-columns: 4.6rem 14px minmax(0, 1fr); gap: .75rem; padding: .6rem 0; border-top: 1px solid var(--line); }
 .ia-log time { padding-top: .1rem; color: var(--muted); font-size: .85rem; font-variant-numeric: tabular-nums; }
-.ia-log .dot { width: 10px; height: 10px; margin-top: .45rem; border-radius: 50%; background: var(--pine); }
+.ia-log .dot { width: 10px; height: 10px; margin-top: .45rem; border-radius: 50%; background: var(--clay); }
 .ia-log .tone-blocked .dot { background: var(--oxide); }
 .ia-log .tone-waiting .dot, .ia-log .tone-flagged .dot { background: var(--amber); }
 .ia-log p { margin: 0; }
@@ -451,6 +477,7 @@
   .ia-room .view-switch button { min-height: 44px; } /* a finger needs more room than a pointer */
   /* On a phone the model is small: it keeps the names of the places, the trail below keeps the rest. */
   .pin-explorer, .pin-rover, .pin-scout, .pin-summit { display: none; }
+  .scene-hint { left: .6rem; top: auto; bottom: .6rem; }
   .deck { padding: 1.1rem; }
   .deck-tiles { grid-template-columns: minmax(0, 1fr); }
   .audit-wrap { grid-template-columns: minmax(0, 1fr); gap: .75rem; }

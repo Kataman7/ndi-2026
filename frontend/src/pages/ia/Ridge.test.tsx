@@ -80,4 +80,16 @@ describe('the line of defense under the scene', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Format check/ }))
     expect(screen.getByRole('button', { name: /^Format check/ }).getAttribute('aria-pressed')).toBe('false')
   })
+
+  it('leans toward the pointer, and comes back level when it leaves', () => {
+    const { container } = render(<Ridge events={[]} byOutcome={{}} />)
+    const card = container.querySelector('.ridge') as HTMLElement
+    fireEvent.pointerMove(card, { clientX: 750, clientY: 50 }) // jsdom lays nothing out: no size, no lean
+    expect(card.style.getPropertyValue('--tx')).toBe('')
+    card.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 200 }) as DOMRect
+    fireEvent.pointerMove(card, { clientX: 750, clientY: 50 })
+    expect([card.style.getPropertyValue('--tx'), card.style.getPropertyValue('--ty')]).toEqual(['0.50', '-0.50'])
+    fireEvent.pointerLeave(card)
+    expect([card.style.getPropertyValue('--tx'), card.style.getPropertyValue('--ty')]).toEqual(['', ''])
+  })
 })

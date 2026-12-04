@@ -1,4 +1,4 @@
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type PointerEvent } from 'react'
 import type { McpEvent, McpOutcome } from '../../api'
 import { arrivals, count, journey, STOPS, stopIndex, tally, type Audit, type Packet, type StopId } from './gates'
 import { Icon } from './icons'
@@ -32,11 +32,22 @@ export function Ridge({
   if (latest && latest.id !== flow.seen) {
     setFlow({ seen: latest.id, packets: [...flow.packets, ...arrivals(events, flow.seen)].slice(-KEPT) })
   }
+  // The card leans a little toward the pointer (in CSS, where the device has one and motion is welcome).
+  const lean = (e: PointerEvent<HTMLElement>) => {
+    const box = e.currentTarget.getBoundingClientRect()
+    if (box.width <= 0 || box.height <= 0) return
+    e.currentTarget.style.setProperty('--tx', (((e.clientX - box.left) / box.width) * 2 - 1).toFixed(2))
+    e.currentTarget.style.setProperty('--ty', (((e.clientY - box.top) / box.height) * 2 - 1).toFixed(2))
+  }
+  const level = (e: PointerEvent<HTMLElement>) => {
+    e.currentTarget.style.removeProperty('--tx')
+    e.currentTarget.style.removeProperty('--ty')
+  }
   const j = latest ? journey(latest.outcome) : null
   const end = j ? stopIndex(j.stop) : -1
   const open = STOPS.find((s) => s.id === selected)
   return (
-    <figure className={`ridge${cut ? ' is-cut' : ''}`}>
+    <figure className={`ridge${cut ? ' is-cut' : ''}`} onPointerMove={lean} onPointerLeave={level}>
       <div className="ridge-track">
         {cut && <span className="ridge-barrier" aria-hidden="true" />}
         {flow.packets.map((p) => (

@@ -274,6 +274,7 @@ export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: numbe
           colours={colours.vars}
           night={colours.night}
           cut={info?.link_active === false}
+          beat={events[0] ? { id: events[0].id, tone: journey(events[0].outcome).tone } : null}
         />
         <div className="ia-hero-text">
           <div className="ia-title">

@@ -31,13 +31,13 @@ const JOURNEYS: Record<McpOutcome, Journey> = {
     flagged: 'bouclier',
     sentence: 'planted text spotted, the shield warned the AI',
   },
-  erreur: { stop: 'format', tone: 'blocked', sentence: 'rejected: unknown action or already handled' },
-  arguments_invalides: { stop: 'format', tone: 'blocked', sentence: 'rejected: the arguments do not match' },
-  refuse: { stop: 'cle', tone: 'blocked', sentence: 'blocked: the operator key is needed' },
-  non_authentifie: { stop: 'cle', tone: 'blocked', sentence: 'blocked: key missing or wrong' },
-  origine_bloquee: { stop: 'origine', tone: 'blocked', sentence: 'blocked: site not allowed' },
-  trop_de_requetes: { stop: 'origine', tone: 'blocked', sentence: 'slowed down: too many requests' },
-  liaison_coupee: { stop: 'ia', tone: 'blocked', sentence: 'blocked: AI link cut by a person' },
+  erreur: { stop: 'format', tone: 'blocked', sentence: 'rejected, unknown action or already handled' },
+  arguments_invalides: { stop: 'format', tone: 'blocked', sentence: 'rejected, the arguments do not match' },
+  refuse: { stop: 'cle', tone: 'blocked', sentence: 'blocked, the operator key is needed' },
+  non_authentifie: { stop: 'cle', tone: 'blocked', sentence: 'blocked, key missing or wrong' },
+  origine_bloquee: { stop: 'origine', tone: 'blocked', sentence: 'blocked, site not allowed' },
+  trop_de_requetes: { stop: 'origine', tone: 'blocked', sentence: 'slowed down, too many requests' },
+  liaison_coupee: { stop: 'ia', tone: 'blocked', sentence: 'blocked, AI link cut by a person' },
 }
 
 export const journey = (outcome: McpOutcome): Journey => JOURNEYS[outcome]
