@@ -48,3 +48,7 @@ it('starts the robots apart and identifies the simulated incident', () => {
   expect(observation.id).toBe('inc-001')
   expect(observation.robotId).toBe('CH2019')
 })
+
+it('keeps the route table immutable', () => {
+  expect(Object.isFrozen(routes)).toBe(true)
+})

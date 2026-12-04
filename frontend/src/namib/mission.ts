@@ -91,7 +91,16 @@ function trackPosition(track: ReturnType<typeof makeTrack>, distance: number) {
   const last = points.length - 1
   if (distance <= 0) return { position: points[0], next: 1 }
   if (distance >= length) return { position: points[last], next: last }
-  const next = distances.findIndex((end) => end > distance)
+  // The cumulative table is sorted: find the current segment by bisection
+  // instead of scanning every point on each animation tick.
+  let low = 1
+  let high = last
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (distances[middle] > distance) high = middle
+    else low = middle + 1
+  }
+  const next = low
   const segmentLength = distances[next] - distances[next - 1]
   const fraction = (distance - distances[next - 1]) / segmentLength
   return { position: interpolate(points[next - 1], points[next], fraction), next }
