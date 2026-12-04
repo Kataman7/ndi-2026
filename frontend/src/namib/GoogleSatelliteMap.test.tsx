@@ -5,6 +5,7 @@ import { GoogleSatelliteMap } from './GoogleSatelliteMap'
 import { actorPositions, canyon, makeTrack, camp, observation, routes } from './mission'
 import { authFailureEvent, type GoogleMapControls } from './googleMapsLoader'
 import type { MissionMapProps } from './MissionMap'
+import { scoutHazards } from './scoutHazards'
 
 afterEach(() => {
   cleanup()
@@ -118,9 +119,10 @@ it('controls the camera and keeps overlays in sync across route and patrol chang
 
   const path = makeTrack([camp, canyon])
   const positions = actorPositions('access-road', 1000, true)
+  const onHazards = vi.fn()
   const scenario = { ...props, route: path, positions, following: true, reported: true,
     selectedActor: 'explorer' as const, alternateVisible: true, destinationPin: canyon,
-    roverTarget: camp, patrolRadius: 100 }
+    roverTarget: camp, patrolRadius: 100, discovered: [scoutHazards[0].id], onHazards }
   rerender(<GoogleSatelliteMap {...scenario} ref={controls} />)
   expect(map.setCenter).toHaveBeenCalledWith({ lat: positions.explorer[0], lng: positions.explorer[1] })
   sdk.center.equals.mockReturnValue(true)
@@ -141,6 +143,11 @@ it('controls the camera and keeps overlays in sync across route and patrol chang
   sdk.pins.find(({ options }) => options.title === 'CH2019')?.click?.()
   expect(props.onObservation).toHaveBeenCalledOnce()
   expect(props.onActor).toHaveBeenCalledWith('CH2019')
+  const hazard = sdk.pins.find(({ options }) => options.title === scoutHazards[0].title)
+  expect(hazard?.map).toBe(map)
+  expect(hazard?.position).toEqual({ lat: scoutHazards[0].position[0], lng: scoutHazards[0].position[1] })
+  hazard?.click?.()
+  expect(onHazards).toHaveBeenCalledOnce()
 
   const mapRegion = screen.getByRole('region', { name: 'Google satellite expedition map' })
   fireEvent.touchStart(mapRegion, { touches: [{}] })

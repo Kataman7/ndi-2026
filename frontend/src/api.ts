@@ -233,6 +233,7 @@ export type McpEvent = {
   outcome: McpOutcome
   duration_ms: number
   detail: string | null
+  incident_id?: string | null
 }
 export type McpActivity = {
   events: McpEvent[]
@@ -244,6 +245,8 @@ export type McpActivity = {
   seal_head: string
 }
 export type McpSeal = { intact: boolean; checked: number; head: string; broken_at: number | null }
+export type DefenceCheck = { attack: string; defence: string; held: boolean }
+export type SelfTest = { held: number; total: number; checks: DefenceCheck[] }
 export type JuryKey = { key: string; expires_at: string }
 export type McpActionStatus = 'en_attente' | 'validee' | 'refusee' | 'retiree' | 'expiree'
 export type McpAction = {
@@ -267,6 +270,74 @@ export type McpInfo = {
   tools: { name: string; description: string; access: 'lecture' | 'operateur' }[]
   prompts: string[]
   resources: string[]
+}
+
+export type IncidentReceipt = {
+  id: string
+  robot_id: string
+  source_observation_id: string
+  observed_at: string
+  received_at: string
+  evidence_link: string
+}
+export type IncidentEvidence = {
+  simulation: boolean
+  incident_id: string
+  evidence_revision: number
+  displayed_count: number
+  received_count: number
+  distinct_count: number
+  duplicate_ids: string[]
+  receipts: IncidentReceipt[]
+  calculation_rule: string
+  uncertainty: string
+  review_status: string
+  deep_link: string
+}
+export type IncidentDraft = {
+  draft_id: string
+  incident_id: string
+  evidence_revision: number
+  reason_code: string
+  status: 'pending_review' | 'accepted' | 'deferred'
+  created_via: string
+  current_count: number
+  proposed_count: number
+  rationale: string
+  already_existed: boolean
+  deep_link: string
+  decision_reason?: string | null
+  decided_at: string | null
+}
+export type IncidentView = {
+  simulation: boolean
+  incident_id: string
+  incident: {
+    id: string
+    kind: string
+    robot_id: string
+    summary: string
+    observed_at: string
+    evidence_revision: number
+    uncertainty: string
+    displayed_count: number
+    review_status: string
+    deep_link: string
+  }
+  evidence: IncidentEvidence
+  draft: IncidentDraft | null
+  decision_status: 'none' | IncidentDraft['status']
+}
+export type IncidentReviewResult = {
+  simulation: boolean
+  incident_id: string
+  draft: IncidentDraft
+  displayed_count: number
+  received_count: number
+  distinct_count: number
+  uncertainty: string
+  retained_receipt_ids: string[]
+  deep_link: string
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -334,8 +405,20 @@ export const api = {
     ),
   fail: (kind: 'error' | 'panic' | 'db') => post<void>(`/api/debug/fail?kind=${kind}`),
 
-  mcpActivity: () => req<McpActivity>('/api/mcp/activity?limit=25'),
+  mcpActivity: (incidentId?: string) =>
+    req<McpActivity>(`/api/mcp/activity?limit=25${incidentId ? `&incident_id=${encodeURIComponent(incidentId)}` : ''}`),
   mcpInfo: () => req<McpInfo>('/api/mcp/info'),
+  incident: (id: string) => req<IncidentView>(`/api/incidents/${encodeURIComponent(id)}`),
+  decideIncidentReview: (
+    id: string,
+    data: { draft_id: string; evidence_revision: number; decision: 'accept' | 'defer'; reason: string },
+    pin: string,
+  ) =>
+    req<IncidentReviewResult>(`/api/incidents/${encodeURIComponent(id)}/review-decision`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+      headers: { 'X-Cockpit-Pin': pin },
+    }),
   mcpActions: () => req<McpActions>('/api/mcp/actions'),
   decideMcpAction: (id: string, decision: 'valider' | 'refuser', pin = '') =>
     req<McpAction>(`/api/mcp/actions/${encodeURIComponent(id)}/decision`, {
@@ -352,6 +435,8 @@ export const api = {
     }),
   createJuryKey: (pin: string) =>
     req<JuryKey>('/api/mcp/control/jury-keys', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
+  selfTest: (pin: string) =>
+    req<SelfTest>('/api/mcp/control/selftest', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
   replayDemo: (pin: string) =>
     req<{ started: boolean }>('/api/mcp/control/demo', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
   revokeJuryKeys: (pin: string) =>
