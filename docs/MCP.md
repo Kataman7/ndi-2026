@@ -124,6 +124,10 @@ court sur la piste : verte, elle entre au camp ; rouge, elle s'arrête au portiq
 l'enseigne d'un portique (ou son bouton sous la maquette) : la caméra s'y pose et le journal de bord ne montre
 plus que ce contrôle. « Vu du ciel » montre le même site que la page Carte, nord en haut.
 
+Le plus simple devant le jury : **« Visite guidée des 7 contrôles »**. La caméra passe d'un portique à l'autre et
+une phrase dit ce que chacun vérifie. Les étiquettes de l'explorateur et des robots portent un relevé du cockpit
+(pouls, batterie).
+
 1. **Utile** — lancer la mission `preparer_sortie` (3 h, à pied) : l'IA enchaîne `find_safe_window` et
    `check_sortie` et répond : prêt ou pas, l'heure de départ conseillée, ce qu'il manque dans le sac.
    Le flux s'allume à gauche.
@@ -149,10 +153,11 @@ plus que ce contrôle. « Vu du ciel » montre le même site que la page Carte, 
 | Question | Réponse |
 |---|---|
 | D'où vient le relief ? | D'une formule, évaluée par la carte graphique ; les lieux viennent de `frontend/src/namib/mission.ts`, le fichier de la carte |
-| Des fichiers 3D ? | Aucun : tente, robots, arbres et portiques sont construits en code (`pages/ia/world/pieces.ts`) |
-| Une dépendance ? | Une seule : `ogl` 1.0.11 (WebGL, zéro sous-dépendance, version épinglée), chargée seulement sur `#/ia` : 26 kB gzip |
+| Des fichiers 3D ? | Aucun : tente, robots, arbres, portiques et montgolfières sont construits en code (`pages/ia/world/pieces.ts`) |
+| Des images, des textures ? | Aucune : ciel, nuages, sable, rayons du soleil et halo sont calculés (`pages/ia/world/glsl.ts`) |
+| Une dépendance ? | Une seule : `ogl` 1.0.11 (WebGL, zéro sous-dépendance, version épinglée), chargée seulement sur `#/ia` : 33 kB gzip |
 | Sans carte graphique ? | La page garde le désert dessiné : pas de WebGL2, rendu logiciel, ou réglage « moins d'animations » |
-| Appareil trop lent ? | La maquette s'allège (sans ombres portées, moins de pixels), puis la page revient au dessin d'elle-même |
+| Appareil trop lent ? | La maquette s'allège (sans ombres portées, sans effets d'objectif ni sable soufflé, moins de pixels), puis la page revient au dessin d'elle-même |
 | Au clavier, au lecteur d'écran ? | La maquette est décorative ; tout se fait par les boutons de la piste et le curseur d'heure, sous elle |
 | Comment est-ce testé ? | Géométrie, trajets et caméra sont des fonctions pures ; la scène tourne en test avec un faux contexte graphique |
 
