@@ -124,6 +124,11 @@ court sur la piste : verte, elle entre au camp ; rouge, elle s'arrête au portiq
 l'enseigne d'un portique (ou son bouton sous la maquette) : la caméra s'y pose et le journal de bord ne montre
 plus que ce contrôle. « Vu du ciel » montre le même site que la page Carte, nord en haut.
 
+La maquette suit l'état de la sécurité : une proposition qui attend dresse une colonne de lumière ambre au
+portique Humain ; **Couper la liaison IA** fait passer l'image en alerte rouge et abaisse la barrière ;
+**Tester les défenses** et **Rejouer la démo** ramènent la page à la maquette, où les attaques se voient.
+« Plein écran » remplit l'écran d'un projecteur.
+
 Le plus simple devant le jury : **« Visite guidée des 7 contrôles »**. La caméra passe d'un portique à l'autre et
 une phrase dit ce que chacun vérifie. Les étiquettes de l'explorateur et des robots portent un relevé du cockpit
 (pouls, batterie).
