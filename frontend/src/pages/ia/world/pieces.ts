@@ -15,7 +15,7 @@ export const SPOTS = {
   tent: stage(0, 0),
   explorer: stage(0.17, -0.1),
   rover: stage(0.31, -0.07),
-  patrol: stage(0.52, -0.14), // CH2019 circles this point
+  patrol: stage(0.6, -0.14), // CH2019 circles this point, clear of QrX16
   summit: ELIM,
   canyon: SITES.canyon,
 }
