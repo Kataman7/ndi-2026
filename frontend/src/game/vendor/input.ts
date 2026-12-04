@@ -2,11 +2,16 @@
 
 // T-11: clean keyboard and touch state API.
 export class Input {
-  constructor(target = window) {
+  target: Window;
+  down = new Set<string>();
+  pressed = new Set<string>();
+  released = new Set<string>();
+  handledKeys: Set<string>;
+  onKeyDown: (event: KeyboardEvent) => void;
+  onKeyUp: (event: KeyboardEvent) => void;
+
+  constructor(target: Window = window) {
     this.target = target;
-    this.down = new Set();
-    this.pressed = new Set();
-    this.released = new Set();
     this.handledKeys = new Set([
       'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown',
       'Space', 'KeyA', 'KeyD', 'KeyR', 'KeyP', 'KeyS', 'Escape', 'KeyW', 'F2'
@@ -25,18 +30,18 @@ export class Input {
     target.addEventListener('keyup', this.onKeyUp);
   }
 
-  press(code) {
+  press(code: string) {
     if (!this.down.has(code)) this.pressed.add(code);
     this.down.add(code);
   }
 
-  release(code) {
+  release(code: string) {
     this.down.delete(code);
   }
 
-  isDown(...codes) { return codes.some((code) => this.down.has(code)); }
-  wasPressed(...codes) { return codes.some((code) => this.pressed.has(code)); }
-  wasReleased(...codes) { return codes.some((code) => this.released.has(code)); }
+  isDown(...codes: string[]) { return codes.some((code) => this.down.has(code)); }
+  wasPressed(...codes: string[]) { return codes.some((code) => this.pressed.has(code)); }
+  wasReleased(...codes: string[]) { return codes.some((code) => this.released.has(code)); }
 
   endFrame() {
     this.pressed.clear();

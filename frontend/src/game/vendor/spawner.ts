@@ -1,5 +1,5 @@
-import { DomScanner } from './dom-scanner.js';
-import { overlaps, sweptAabb } from './physics.js';
+import { DomScanner, type RectType, type ScannedRect } from './dom-scanner';
+import { overlaps, sweptAabb, type Rect } from './physics';
 import {
   ASSET_BASE_URL,
   MAGMA,
@@ -8,14 +8,93 @@ import {
   PLATFORMER,
   SPRITES,
   WATER_GLOBULES
-} from './config.js';
+} from './config';
 
-let oasisArt;
-let tumbleweedArt;
+export type Envelope = { minX: number; maxX: number; minY: number; maxY: number };
+type Random = () => number;
 
-const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+// Platforms start as scanned page rects; the spawner then gives them a route role and motion.
+export type Platform = Rect & {
+  type: RectType;
+  tag: string;
+  element?: Element | null;
+  isCheckpoint: boolean;
+  checkpointIndex: number;
+  tierIndex: number;
+  baseWidth: number;
+  baseX: number;
+  baseY: number;
+  layoutFraction: number;
+  moving: boolean;
+  motionType: string | null;
+  motionAmplitudeX: number;
+  motionAmplitudeY: number;
+  baseMotionAmplitudeX: number;
+  motionFrequency: number;
+  motionPhase: number;
+  deltaX: number;
+  deltaY: number;
+  reachable: boolean;
+  landed: boolean;
+  missCounted: boolean;
+  alpha: number;
+  telegraphY: number;
+  isMagma: boolean;
+  warningStartedAt: number;
+  previousX: number;
+  previousY: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+};
 
-const lineDistanceAt = (seconds) => {
+export type Hazard = Rect & {
+  type: RectType | string;
+  tag: string;
+  element?: Element | null;
+  motion: string | null;
+  moving: boolean;
+  supportPlatform: Platform;
+  landingPlatform: Platform;
+  localX: number;
+  localCenterX: number;
+  wallAmplitude: number;
+  baseLocalCenterX: number;
+  baseWallAmplitude: number;
+  baseHazardWidth: number;
+  motionFrequency: number;
+  motionPhase: number;
+  motionAmplitude: number;
+  alpha: number;
+  telegraphY: number;
+  triggerY: number;
+  baseY: number;
+  side: string;
+  laneFraction: number;
+  active: boolean;
+  expired: boolean;
+  envelope: Envelope;
+};
+
+export type Oasis = Rect & { endY: number; calmEndY: number; startTime: number; duration: number };
+
+export type Pickup = Rect & {
+  collected: boolean;
+  supportPlatform: Platform | null;
+  localX: number;
+  localY: number;
+  layoutFraction: number;
+};
+
+export type PickupEffect = { x: number; y: number; age: number; duration: number; particles: { vx: number; vy: number; radius: number }[] };
+
+let oasisArt: HTMLImageElement | undefined;
+let tumbleweedArt: HTMLImageElement | undefined;
+
+const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
+
+const lineDistanceAt = (seconds: number) => {
   const acceleration = PLATFORMER.lineAcceleration;
   const timeToCap = (PLATFORMER.lineMaxSpeed - PLATFORMER.lineStartSpeed) / acceleration;
   if (seconds <= timeToCap) {
@@ -26,19 +105,42 @@ const lineDistanceAt = (seconds) => {
   return distanceToCap + PLATFORMER.lineMaxSpeed * (seconds - timeToCap);
 };
 
-const lineSpeedAt = (seconds) => Math.min(
+const lineSpeedAt = (seconds: number) => Math.min(
   PLATFORMER.lineMaxSpeed,
   PLATFORMER.lineStartSpeed + PLATFORMER.lineAcceleration * seconds
 );
 
-const envelopeDistance = (first, second) => {
+const envelopeDistance = (first: Envelope, second: Envelope) => {
   const dx = Math.max(0, first.minX - second.maxX, second.minX - first.maxX);
   const dy = Math.max(0, first.minY - second.maxY, second.minY - first.maxY);
   return Math.hypot(dx, dy);
 };
 
 export class Spawner {
-  constructor(root) {
+  root: HTMLElement;
+  scanner: DomScanner;
+  platforms: Platform[];
+  hazards: Hazard[];
+  checkpoints: Platform[];
+  checkpointTiers: Platform[][];
+  oases: Oasis[];
+  pickups: Pickup[];
+  pickupEffects: PickupEffect[];
+  footerY: number | null;
+  startPlatform: Platform | null;
+  levelSpacer: HTMLDivElement | null;
+  layoutReady: boolean;
+  viewportWidth: number;
+  layoutWidth: number;
+  level: number;
+  runSeed: number;
+  obstacleGap: number;
+  declare maxVerticalGap: number;
+  elapsed: number;
+  playerY: number;
+  lineSpeed: number;
+
+  constructor(root: HTMLElement) {
     this.root = root;
     this.scanner = new DomScanner();
     this.platforms = [];
@@ -62,12 +164,12 @@ export class Spawner {
     this.lineSpeed = PLATFORMER.lineStartSpeed;
   }
 
-  rescan(width) {
+  rescan(width: number) {
     this.scanner.scan(width);
-    this.platforms = this.scanner.platforms;
-    this.hazards = this.scanner.hazards;
+    this.platforms = this.scanner.platforms as Platform[];
+    this.hazards = this.scanner.hazards as Hazard[];
     this.footerY = this.scanner.footerY;
-    this.startPlatform = this.scanner.startPlatform;
+    this.startPlatform = this.scanner.startPlatform as Platform | null;
     if (!this.platforms.length) {
       this.startPlatform = {
         x: Math.max(0, width / 2 - 120),
@@ -76,7 +178,7 @@ export class Spawner {
         height: 16,
         type: 'platform',
         tag: 'div'
-      };
+      } as Platform;
       this.platforms.push(this.startPlatform);
     }
     if (this.footerY === null) {
@@ -89,20 +191,20 @@ export class Spawner {
         type: 'goal',
         tag: 'footer',
         element: null
-      });
+      } as Platform);
     }
     this.viewportWidth = width;
   }
 
-  prepareRun(width, seed, level = 1) {
+  prepareRun(width: number, seed: number, level = 1) {
     this.removeLevelSpacer();
     this.rescan(width);
 
     const sourcePlatforms = this.platforms.slice();
     const sourceHazards = this.hazards.slice();
-    const startTemplate = this.startPlatform;
-    const footerTemplate = sourcePlatforms.find((platform) => platform.type === 'goal');
-    const originalFooterY = this.footerY;
+    const startTemplate = this.startPlatform!;
+    const footerTemplate = sourcePlatforms.find((platform) => platform.type === 'goal')!;
+    const originalFooterY = this.footerY!;
     const runLength = Math.max(
       PLATFORMER.playerHeight * 8,
       originalFooterY - startTemplate.y + PLATFORMER.playerHeight
@@ -132,7 +234,7 @@ export class Spawner {
       layoutFraction: clamp(startTemplate.x, 0, width - Math.min(startTemplate.width, width)) /
         Math.max(1, width - Math.min(startTemplate.width, width)),
       type: 'platform'
-    };
+    } as Platform;
     const footer = {
       ...(shiftedFooter || footerTemplate),
       x: 0,
@@ -141,7 +243,7 @@ export class Spawner {
       type: 'goal',
       tag: 'footer',
       height: 22
-    };
+    } as Platform;
 
     const templates = sourcePlatforms.filter((platform) =>
       platform !== startTemplate && platform.type !== 'goal'
@@ -160,7 +262,7 @@ export class Spawner {
       0,
       horizontalReach - OBSTACLES.movingPlatformHorizontalAmplitude * 2
     );
-    const tiers = [];
+    const tiers: Platform[][] = [];
     let previous = start;
     let previousWidth = start.width;
 
@@ -201,7 +303,7 @@ export class Spawner {
         missCounted: false,
         alpha: 1,
         telegraphY: y - OBSTACLES.telegraphSeconds * PLATFORMER.lineStartSpeed
-      };
+      } as Platform;
       tiers.push([platform]);
       previous = platform;
       previousWidth = platformWidth;
@@ -265,7 +367,7 @@ export class Spawner {
     this.syncScannerGeometry();
   }
 
-  randomPlatformWidth(viewportWidth, previousWidth, random) {
+  randomPlatformWidth(viewportWidth: number, previousWidth: number, random: Random) {
     const minWidth = Math.ceil(Math.min(PLATFORMER.platformMinWidth, viewportWidth));
     const maxWidth = Math.floor(Math.min(PLATFORMER.platformMaxWidth, viewportWidth));
     let width = minWidth + Math.floor(random() * (maxWidth - minWidth + 1));
@@ -275,7 +377,7 @@ export class Spawner {
     return width;
   }
 
-  markReachablePlatforms(start, route, maxVerticalGap) {
+  markReachablePlatforms(start: Platform, route: Platform[], maxVerticalGap: number) {
     let previous = start;
     let routeIsReachable = true;
     for (const platform of route) {
@@ -300,7 +402,7 @@ export class Spawner {
     }
   }
 
-  getHorizontalReach(verticalGap) {
+  getHorizontalReach(verticalGap: number) {
     const discriminant = Math.max(
       0,
       PLATFORMER.jumpSpeed ** 2 - 2 * PLATFORMER.gravity * verticalGap
@@ -310,7 +412,7 @@ export class Spawner {
     return PLATFORMER.moveSpeed * timeToLand;
   }
 
-  getDownwardHorizontalReach(verticalGap) {
+  getDownwardHorizontalReach(verticalGap: number) {
     const timeToLand = (
       PLATFORMER.jumpSpeed +
       Math.sqrt(PLATFORMER.jumpSpeed ** 2 + 2 * PLATFORMER.gravity * verticalGap)
@@ -318,9 +420,9 @@ export class Spawner {
     return PLATFORMER.moveSpeed * timeToLand;
   }
 
-  assignMagmaPlatforms(route, random) {
+  assignMagmaPlatforms(route: Platform[], random: Random) {
     const candidates = route
-      .map((platform, index) => index)
+      .map((_platform, index) => index)
       .filter((index) =>
         index > 0 &&
         index < route.length - 1 &&
@@ -328,7 +430,7 @@ export class Spawner {
       );
     this.shuffle(candidates, random);
 
-    const selected = [];
+    const selected: number[] = [];
     const targetCount = Math.round(route.length * MAGMA.platformFraction);
     for (const index of candidates) {
       if (selected.length >= targetCount) break;
@@ -341,7 +443,7 @@ export class Spawner {
     });
   }
 
-  canSkipPlatform(route, index) {
+  canSkipPlatform(route: Platform[], index: number) {
     const previous = route[index - 1];
     const next = route[index + 1];
     const verticalGap = next.baseY - previous.baseY +
@@ -365,7 +467,7 @@ export class Spawner {
     return jumpAirtime * PLATFORMER.lineMaxSpeed * OBSTACLES.minGapMultiplier;
   }
 
-  createOases(startY, footerY, width, random) {
+  createOases(startY: number, footerY: number, width: number, random: Random) {
     const oases = [];
     const randomInterval = () =>
       OASIS.intervalMinSeconds +
@@ -394,15 +496,15 @@ export class Spawner {
     return oases;
   }
 
-  createPickups(tiers, hazards, width, random) {
-    const pickups = [];
-    const groupCenters = [];
+  createPickups(tiers: Platform[][], hazards: Hazard[], width: number, random: Random) {
+    const pickups: Pickup[] = [];
+    const groupCenters: { x: number; y: number }[] = [];
     const groupSize = () => WATER_GLOBULES.groupSizeMin +
       Math.floor(random() * (
         WATER_GLOBULES.groupSizeMax - WATER_GLOBULES.groupSizeMin + 1
       ));
 
-    const tryGroup = (centerX, baseY, platform, pattern) => {
+    const tryGroup = (centerX: number, baseY: number, platform: Platform | null, pattern: string) => {
       if (platform && platform.isMagma) return false;
       const count = groupSize();
       const spacing = Math.max(
@@ -496,7 +598,7 @@ export class Spawner {
     const groundPlatforms = tiers.slice(0, WATER_GLOBULES.groundGroupCount)
       .flat()
       .filter((platform) => !platform.isMagma);
-    if (!groundPlatforms.length) groundPlatforms.push(this.startPlatform);
+    if (!groundPlatforms.length) groundPlatforms.push(this.startPlatform!);
     for (let index = 0; index < WATER_GLOBULES.groundGroupCount; index += 1) {
       if (!groundPlatforms.length) break;
       const platform = groundPlatforms[index % groundPlatforms.length];
@@ -512,7 +614,7 @@ export class Spawner {
     return pickups;
   }
 
-  createRandom(seed) {
+  createRandom(seed: number): Random {
     let state = seed >>> 0;
     return () => {
       state = (state + 0x6D2B79F5) >>> 0;
@@ -523,7 +625,7 @@ export class Spawner {
     };
   }
 
-  shuffle(items, random) {
+  shuffle<T>(items: T[], random: Random) {
     for (let index = items.length - 1; index > 0; index -= 1) {
       const swapIndex = Math.floor(random() * (index + 1));
       [items[index], items[swapIndex]] = [items[swapIndex], items[index]];
@@ -531,7 +633,7 @@ export class Spawner {
     return items;
   }
 
-  setPlatformMotionBounds(platform, width) {
+  setPlatformMotionBounds(platform: Platform, width: number) {
     platform.motionAmplitudeX = Math.min(
       platform.baseMotionAmplitudeX || 0,
       platform.baseX,
@@ -551,18 +653,18 @@ export class Spawner {
     platform.maxY = platform.baseY + platform.motionAmplitudeY;
   }
 
-  isObstacleBlockedByOasis(top, bottom) {
+  isObstacleBlockedByOasis(top: number, bottom: number) {
     return this.oases.some((oasis) => bottom >= oasis.y && top <= oasis.calmEndY);
   }
 
-  createRouteHazards(templates, tiers, footer, width, random, level) {
+  createRouteHazards(templates: Hazard[], tiers: Platform[][], _footer: Platform, width: number, random: Random, level: number) {
     const routePlatforms = tiers.flat();
     const usableTemplates = templates.filter((template) =>
       template.width > 0 && template.height > 0
     );
     if (!routePlatforms.length || !usableTemplates.length) return [];
 
-    const hazards = [];
+    const hazards: Hazard[] = [];
     if (level >= 2) {
       this.addTumbleweeds(tiers, width, random, hazards);
       this.addFlyingHazards(usableTemplates, tiers, width, random, hazards);
@@ -632,7 +734,7 @@ export class Spawner {
             wallAmplitude,
             hazardHeight
           )
-        };
+        } as Hazard;
         if (!this.isFairHazard(hazard, hazards)) continue;
         hazards.push(hazard);
         placed = true;
@@ -643,7 +745,7 @@ export class Spawner {
     return hazards;
   }
 
-  addGroundHazards(templates, tiers, width, random, hazards) {
+  addGroundHazards(templates: Hazard[], tiers: Platform[][], width: number, random: Random, hazards: Hazard[]) {
     const gapIndexes = this.shuffle(
       Array.from({ length: Math.max(0, tiers.length - 1) }, (_, index) => index)
         .filter((index) =>
@@ -688,14 +790,14 @@ export class Spawner {
           minY: y + hazardHeight / 2,
           maxY: y + hazardHeight / 2
         }
-      };
+      } as Hazard;
       if (!this.isFairHazard(candidate, hazards)) continue;
       hazards.push(candidate);
       placedCount += 1;
     }
   }
 
-  getPlatformHazardEnvelope(platform, localCenterX, localAmplitude, hazardHeight) {
+  getPlatformHazardEnvelope(platform: Platform, localCenterX: number, localAmplitude: number, hazardHeight: number): Envelope {
     const platformMinX = platform.minX ?? platform.x;
     const platformMaxX = platform.maxX ?? platform.x;
     return {
@@ -706,13 +808,13 @@ export class Spawner {
     };
   }
 
-  isFairHazard(candidate, existing) {
+  isFairHazard(candidate: { envelope: Envelope }, existing: Hazard[]) {
     return existing.every((hazard) =>
       envelopeDistance(candidate.envelope, hazard.envelope) >= this.obstacleGap
     );
   }
 
-  getSideLane(platform, hazardWidth, viewportWidth, random) {
+  getSideLane(platform: Platform, hazardWidth: number, viewportWidth: number, random: Random) {
     const clearance = PLATFORMER.playerWidth + 8;
     const lanes = [];
     const leftMax = platform.x - hazardWidth - clearance;
@@ -733,7 +835,7 @@ export class Spawner {
     };
   }
 
-  addFlyingHazards(templates, tiers, width, random, hazards) {
+  addFlyingHazards(templates: Hazard[], tiers: Platform[][], width: number, random: Random, hazards: Hazard[]) {
     const targetCount = Math.max(
       1,
       Math.round(tiers.length * OBSTACLES.flyingFraction)
@@ -795,21 +897,21 @@ export class Spawner {
         side: lane.side,
         laneFraction: lane.laneFraction,
         envelope
-      };
+      } as Hazard;
       if (!this.isFairHazard(candidate, hazards)) continue;
       hazards.push(candidate);
       placedCount += 1;
     }
   }
 
-  addTumbleweeds(tiers, width, random, hazards) {
+  addTumbleweeds(tiers: Platform[][], width: number, random: Random, hazards: Hazard[]) {
     const targetCount = Math.max(
       1,
       Math.round(tiers.length * OBSTACLES.tumbleweedFraction)
     );
     const templates = this.shuffle(
       tiers.map((tier) => tier.find((platform) => !platform.isMagma))
-        .filter(Boolean),
+        .filter(Boolean) as Platform[],
       random
     );
     const lifetime = OBSTACLES.tumbleweedLifetimeSeconds;
@@ -851,7 +953,7 @@ export class Spawner {
           side: lane.side,
           laneFraction: lane.laneFraction,
           envelope
-        };
+        } as Hazard;
         if (!this.isFairHazard(candidate, hazards)) continue;
         hazards.push(candidate);
         placedCount += 1;
@@ -860,14 +962,14 @@ export class Spawner {
     }
   }
 
-  resize(width) {
+  resize(width: number) {
     if (!this.layoutReady) {
       this.rescan(width);
       return;
     }
 
     this.viewportWidth = width;
-    const start = this.startPlatform;
+    const start = this.startPlatform!;
     start.width = Math.min(start.baseWidth || start.width, width);
     start.baseX = clamp(
       start.layoutFraction * Math.max(0, width - start.width),
@@ -925,12 +1027,12 @@ export class Spawner {
       platform.deltaX = 0;
       platform.deltaY = 0;
     });
-    this.markReachablePlatforms(this.startPlatform, this.checkpoints, this.maxVerticalGap);
+    this.markReachablePlatforms(this.startPlatform!, this.checkpoints, this.maxVerticalGap);
     this.resizeHazards(width);
     this.syncScannerGeometry();
   }
 
-  resizeHazards(width) {
+  resizeHazards(width: number) {
     const resized = this.hazards.filter((hazard) => {
       if (hazard.supportPlatform) {
         const platform = hazard.supportPlatform;
@@ -988,7 +1090,7 @@ export class Spawner {
     this.hazards = fair;
   }
 
-  update(deltaTime, elapsed, playerY, lineSpeed) {
+  update(deltaTime: number, elapsed: number, playerY: number, lineSpeed: number) {
     this.elapsed = elapsed;
     this.playerY = playerY;
     this.lineSpeed = lineSpeed;
@@ -1055,11 +1157,11 @@ export class Spawner {
     this.syncScannerGeometry();
   }
 
-  isInOasis(rect) {
+  isInOasis(rect: Rect) {
     return this.oases.some((oasis) => overlaps(rect, oasis));
   }
 
-  getNewMissedPlatforms(cameraY) {
+  getNewMissedPlatforms(cameraY: number) {
     return this.checkpoints.filter((platform) => {
       if (!platform.reachable || platform.landed || platform.missCounted) return false;
       if (platform.y + platform.height >= cameraY) return false;
@@ -1068,7 +1170,7 @@ export class Spawner {
     });
   }
 
-  drawOasisWarning(context, playerY, lineSpeed, viewportWidth, viewportHeight) {
+  drawOasisWarning(context: CanvasRenderingContext2D, playerY: number, lineSpeed: number, viewportWidth: number, viewportHeight: number) {
     const oasis = this.oases.find((item) => item.y > playerY);
     if (!oasis) return;
     const secondsUntilOasis = (oasis.y - playerY) / lineSpeed;
@@ -1092,7 +1194,7 @@ export class Spawner {
     context.restore();
   }
 
-  drawWorld(context, cameraY, viewportHeight) {
+  drawWorld(context: CanvasRenderingContext2D, cameraY: number, viewportHeight: number) {
     if (!oasisArt) {
       oasisArt = new Image();
       oasisArt.src = `${ASSET_BASE_URL}${SPRITES.oasis}`;
@@ -1122,7 +1224,7 @@ export class Spawner {
     this.drawPickupEffects(context, cameraY);
   }
 
-  drawPickups(context, cameraY, viewportHeight) {
+  drawPickups(context: CanvasRenderingContext2D, cameraY: number, viewportHeight: number) {
     for (const pickup of this.pickups) {
       if (pickup.collected) continue;
       const y = pickup.y - cameraY;
@@ -1151,7 +1253,7 @@ export class Spawner {
     }
   }
 
-  drawPickupEffects(context, cameraY) {
+  drawPickupEffects(context: CanvasRenderingContext2D, cameraY: number) {
     for (const effect of this.pickupEffects) {
       const progress = effect.age / effect.duration;
       const alpha = 1 - progress;
@@ -1177,7 +1279,7 @@ export class Spawner {
     }
   }
 
-  collectPickups(player) {
+  collectPickups(player: Rect) {
     let collected = 0;
     for (const pickup of this.pickups) {
       if (pickup.collected || !overlaps(player, pickup)) continue;
@@ -1202,25 +1304,25 @@ export class Spawner {
     return collected;
   }
 
-  updatePickupEffects(deltaTime) {
+  updatePickupEffects(deltaTime: number) {
     for (const effect of this.pickupEffects) effect.age += deltaTime;
     this.pickupEffects = this.pickupEffects.filter((effect) =>
       effect.age < effect.duration
     );
   }
 
-  drawOases(context, cameraY, viewportHeight) {
+  drawOases(context: CanvasRenderingContext2D, cameraY: number, viewportHeight: number) {
     for (const oasis of this.oases) {
       const y = oasis.y - cameraY;
       if (y + oasis.height < 0 || y > viewportHeight) continue;
       context.save();
       context.fillStyle = 'rgba(80, 194, 169, .14)';
       context.fillRect(oasis.x, y, oasis.width, oasis.height);
-      if (oasisArt.complete && oasisArt.naturalWidth) {
+      if (oasisArt!.complete && oasisArt!.naturalWidth) {
         const height = Math.min(oasis.height, 180);
         context.globalAlpha = 0.9;
         context.drawImage(
-          oasisArt,
+          oasisArt!,
           oasis.x + oasis.width * 0.1,
           y + (oasis.height - height) / 2,
           oasis.width * 0.8,
@@ -1236,8 +1338,8 @@ export class Spawner {
     }
   }
 
-  drawPlatform(context, platform, y) {
-    const colors = {
+  drawPlatform(context: CanvasRenderingContext2D, platform: Platform, y: number) {
+    const colors: Record<string, string[]> = {
       platform: ['#315f49', '#5b9b66'],
       step: ['#98663b', '#e0ad5e'],
       spring: ['#a83254', '#ef6680'],
@@ -1329,11 +1431,11 @@ export class Spawner {
     context.restore();
   }
 
-  drawHazard(context, hazard, y) {
+  drawHazard(context: CanvasRenderingContext2D, hazard: Hazard, y: number) {
     context.save();
     context.globalAlpha = hazard.alpha;
-    if (hazard.motion === 'tumbleweed' && tumbleweedArt.complete && tumbleweedArt.naturalWidth) {
-      context.drawImage(tumbleweedArt, hazard.x, y, hazard.width, hazard.height);
+    if (hazard.motion === 'tumbleweed' && tumbleweedArt!.complete && tumbleweedArt!.naturalWidth) {
+      context.drawImage(tumbleweedArt!, hazard.x, y, hazard.width, hazard.height);
       context.restore();
       return;
     }
@@ -1377,7 +1479,7 @@ export class Spawner {
     context.restore();
   }
 
-  drawCrusher(context, cameraY, viewportWidth, crusherY, viewportHeight, speed, elapsed) {
+  drawCrusher(context: CanvasRenderingContext2D, cameraY: number, viewportWidth: number, crusherY: number, viewportHeight: number, speed: number, elapsed: number) {
     const screenY = crusherY - cameraY;
     if (screenY < -24 || screenY > viewportHeight + 24) return;
     const progress = clamp(
@@ -1404,7 +1506,7 @@ export class Spawner {
     context.restore();
   }
 
-  findLanding(previous, current, verticalVelocity, ignoredPlatform = null) {
+  findLanding(previous: Rect, current: Rect, verticalVelocity: number, ignoredPlatform: Platform | null = null) {
     if (verticalVelocity < 0) return null;
     const previousBottom = previous.y + previous.height;
     const currentBottom = current.y + current.height;
@@ -1417,7 +1519,7 @@ export class Spawner {
     ) || null;
   }
 
-  hitHazard(previous, current) {
+  hitHazard(previous: Rect, current: Rect) {
     for (const hazard of this.hazards) {
       if (hazard.active === false && hazard.motion === 'tumbleweed') continue;
       if (hazard.moving && hazard.alpha < 1) continue;
@@ -1427,8 +1529,8 @@ export class Spawner {
   }
 
   syncScannerGeometry() {
-    this.scanner.platforms = this.platforms;
-    this.scanner.rects = [...this.platforms, ...this.hazards];
+    this.scanner.platforms = this.platforms as ScannedRect[];
+    this.scanner.rects = [...this.platforms, ...this.hazards] as ScannedRect[];
   }
 
   removeLevelSpacer() {

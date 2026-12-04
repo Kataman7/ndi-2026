@@ -1,6 +1,5 @@
 import { useEffect, type MouseEvent } from 'react'
-// @ts-expect-error vendored plain-JS engine (pingu-takes-the-page), no types
-import { Game as Engine } from './vendor/game.js'
+import { Game as Engine } from './vendor/game'
 import './game.css'
 
 // In-page anchors would change the hash route, so scroll instead.

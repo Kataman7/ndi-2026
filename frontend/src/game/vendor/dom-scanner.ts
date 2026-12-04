@@ -1,7 +1,20 @@
+import type { Rect } from './physics';
+
+export type RectType = 'goal' | 'spring' | 'step' | 'platform' | 'slab' | 'hazard';
+export type ScannedRect = Rect & { type: RectType; tag: string; element: Element };
+
 // Read the page's document geometry without changing or removing host elements.
 export class DomScanner {
+  rects: ScannedRect[] = [];
+  declare platforms: ScannedRect[];
+  declare hazards: ScannedRect[];
+  declare footerY: number | null;
+  declare startPlatform: ScannedRect | null;
+  debug: boolean;
+  framePending: boolean;
+  onRefresh: () => void;
+
   constructor() {
-    this.rects = [];
     this.debug = false;
     this.framePending = false;
     this.onRefresh = () => {
@@ -18,8 +31,8 @@ export class DomScanner {
   scan(viewportWidth = window.innerWidth) {
     const scrollX = window.scrollX;
     const scrollY = window.scrollY;
-    const result = [];
-    const platforms = [];
+    const result: ScannedRect[] = [];
+    const platforms: ScannedRect[] = [];
     const elements = document.querySelectorAll(
       'header,nav,main,section,article,aside,div,p,ul,li,button,form,input,h1,h2,img,a,footer'
     );
@@ -32,7 +45,7 @@ export class DomScanner {
         style.position === 'fixed' || style.position === 'sticky') return;
 
       const name = element.tagName.toLowerCase();
-      let type;
+      let type: RectType;
       if (name === 'footer') type = 'goal';
       else if (name === 'button') type = 'spring';
       else if (name === 'p' || name === 'li' || name === 'ul') type = 'step';
@@ -96,9 +109,9 @@ export class DomScanner {
     this.debug = !this.debug;
   }
 
-  drawDebug(context, cameraY = 0) {
+  drawDebug(context: CanvasRenderingContext2D, cameraY = 0) {
     if (!this.debug) return;
-    const colors = {
+    const colors: Record<string, string> = {
       slab: '#1971c2',
       step: '#f08c00',
       spring: '#d9485f',

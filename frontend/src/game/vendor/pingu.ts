@@ -1,7 +1,22 @@
 // T-14: Pingu runner sprite and movement.
-import { ASSET_BASE_URL, PLATFORMER, SPRITES } from './config.js';
+import { ASSET_BASE_URL, PLATFORMER, SPRITES } from './config';
+import type { Input } from './input';
+import type { Platform } from './spawner';
 
 export class Pingu {
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  grounded: boolean;
+  platform: Platform | null;
+  dropThroughPlatform: Platform | null;
+  ducking: boolean;
+  jumpBuffer: number;
+  image: HTMLImageElement;
+
   constructor() {
     this.width = PLATFORMER.playerWidth;
     this.height = PLATFORMER.playerHeight;
@@ -28,7 +43,7 @@ export class Pingu {
     };
   }
 
-  update(input, deltaTime, viewportWidth) {
+  update(input: Input, deltaTime: number, viewportWidth: number) {
     if (input.wasPressed('Space', 'ArrowUp', 'KeyW', 'TouchJump')) {
       this.jumpBuffer = PLATFORMER.jumpBufferMs;
     }
@@ -76,7 +91,7 @@ export class Pingu {
     this.y += this.vy * deltaTime;
   }
 
-  draw(context, cameraY = 0) {
+  draw(context: CanvasRenderingContext2D, cameraY = 0) {
     context.save();
     const magmaTint = this.grounded && this.platform?.isMagma;
     if (magmaTint) {

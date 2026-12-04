@@ -1,7 +1,19 @@
-import { ASSET_BASE_URL, SPRITES } from './config.js';
+import { ASSET_BASE_URL, SPRITES } from './config';
 
 export class Hud {
-  constructor(root, maxMisses = 3) {
+  element: HTMLDivElement;
+  coolingFlashUntil: number;
+  fill: HTMLElement;
+  value: HTMLElement;
+  progress: HTMLElement;
+  score: HTMLElement;
+  coolingIcon: HTMLImageElement;
+  missIcons: NodeListOf<HTMLElement>;
+  collected: HTMLElement;
+  high: HTMLElement;
+  highValue: number;
+
+  constructor(root: HTMLElement, maxMisses = 3) {
     this.element = document.createElement('div');
     this.element.className = 'pingu-hud';
     this.coolingFlashUntil = 0;
@@ -26,15 +38,15 @@ export class Hud {
       <strong class="pingu-hud-score">00000 pts</strong>
     `;
     root.appendChild(this.element);
-    this.fill = this.element.querySelector('.pingu-hud-fill');
-    this.value = this.element.querySelector('.pingu-hud-value');
-    this.progress = this.element.querySelector('.pingu-hud-progress');
-    this.score = this.element.querySelector('.pingu-hud-score');
-    this.coolingIcon = this.element.querySelector('.pingu-hud-cooling');
+    this.fill = this.element.querySelector<HTMLElement>('.pingu-hud-fill')!;
+    this.value = this.element.querySelector<HTMLElement>('.pingu-hud-value')!;
+    this.progress = this.element.querySelector<HTMLElement>('.pingu-hud-progress')!;
+    this.score = this.element.querySelector<HTMLElement>('.pingu-hud-score')!;
+    this.coolingIcon = this.element.querySelector<HTMLImageElement>('.pingu-hud-cooling')!;
     this.coolingIcon.src = `${ASSET_BASE_URL}${SPRITES.cooling}`;
-    this.missIcons = this.element.querySelectorAll('.pingu-hud-miss-icons i');
-    this.collected = this.element.querySelector('.pingu-hud-collected strong');
-    this.high = this.element.querySelector('.pingu-hud-high');
+    this.missIcons = this.element.querySelectorAll<HTMLElement>('.pingu-hud-miss-icons i');
+    this.collected = this.element.querySelector<HTMLElement>('.pingu-hud-collected strong')!;
+    this.high = this.element.querySelector<HTMLElement>('.pingu-hud-high')!;
 
     let style = document.getElementById('pingu-hud-style');
     if (!style) {
@@ -67,7 +79,7 @@ export class Hud {
     this.high.textContent = String(this.highValue).padStart(5, '0').slice(-5);
   }
 
-  update(heat, score, cooling = false, pageProgress = 0, misses = 0, collected = 0) {
+  update(heat: number, score: number, cooling = false, pageProgress = 0, misses = 0, collected = 0) {
     const heatValue = Math.max(0, Math.min(100, heat));
     const progressValue = Math.max(0, Math.min(1, pageProgress));
     this.coolingIcon.hidden = !cooling;
@@ -78,7 +90,7 @@ export class Hud {
     this.missIcons.forEach((icon, index) => {
       icon.classList.toggle('is-filled', index < misses);
     });
-    this.element.querySelector('.pingu-hud-misses').setAttribute(
+    this.element.querySelector('.pingu-hud-misses')!.setAttribute(
       'aria-label',
       `Missed platforms: ${misses} of ${this.missIcons.length}`
     );

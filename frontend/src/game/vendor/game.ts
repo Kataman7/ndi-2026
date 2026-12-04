@@ -1,8 +1,8 @@
-// Vendored from pingu-takes-the-page@9deab38 (src/), excluded from Sonar via **/vendor/**. Logic unchanged: only flat import paths + ASSET_BASE_URL.
-import { Input } from './input.js';
-import { Pingu } from './pingu.js';
-import { Hud } from './hud.js';
-import { Spawner } from './spawner.js';
+// Vendored from pingu-takes-the-page@9deab38 (src/), converted to TypeScript (types only, same runtime behaviour). Excluded from Sonar via **/vendor/**.
+import { Input } from './input';
+import { Pingu } from './pingu';
+import { Hud } from './hud';
+import { Spawner } from './spawner';
 import {
   HEAT,
   LEVEL_THRESHOLDS,
@@ -11,9 +11,59 @@ import {
   OASIS,
   PLATFORMER,
   WATER_GLOBULES
-} from './config.js';
+} from './config';
+
+type GameState = 'menu' | 'playing' | 'paused' | 'gameover' | 'won' | 'level-transition';
 
 export class Game {
+  seed: number;
+  runNumber: number;
+  state: GameState;
+  accumulator: number;
+  lastTime: number;
+  fixedStep: number;
+  frameId: number;
+  input: Input | null;
+  debug: boolean;
+  heat: number;
+  score: number;
+  depth: number;
+  progress: number;
+  missesInRow: number;
+  collected: number;
+  bonusScore: number;
+  level: number;
+  footerCount: number;
+  elapsed: number;
+  lineSpeed: number;
+  transitionRemaining: number;
+  cameraY: number;
+  crusherY: number;
+  startY: number;
+  footerY: number;
+  savedScrollX: number;
+  savedScrollY: number;
+  deathLockedUntil: number;
+  // Assigned in start()/createDom()/bindEvents()/resize(): `declare` keeps them out of the emitted class body.
+  declare pingu: Pingu;
+  declare hud: Hud;
+  declare spawner: Spawner;
+  declare root: HTMLElement;
+  declare canvas: HTMLCanvasElement;
+  declare overlay: HTMLDivElement;
+  declare pauseLabel: HTMLDivElement;
+  declare touchControls: HTMLDivElement;
+  declare resizeTimer: ReturnType<typeof setTimeout> | undefined;
+  declare onResize: () => void;
+  declare onVisibility: () => void;
+  declare onBlur: () => void;
+  declare onLinkClick: (event: MouseEvent) => void;
+  declare onWheel: (event: WheelEvent) => void;
+  declare onTouchMove: (event: TouchEvent) => void;
+  declare dpr: number;
+  declare width: number;
+  declare height: number;
+
   constructor(seed = Math.floor(Math.random() * 0x100000000)) {
     this.seed = seed >>> 0;
     this.runNumber = 0;
@@ -97,7 +147,7 @@ export class Game {
   }
 
   createDom() {
-    this.root = document.querySelector('.pingu-root') || document.createElement('div');
+    this.root = document.querySelector<HTMLElement>('.pingu-root') || document.createElement('div');
     this.root.className = 'pingu-root';
     this.root.innerHTML = '';
 
@@ -140,21 +190,21 @@ export class Game {
       if (this.state === 'playing') this.pause();
     };
     this.onLinkClick = (event) => {
-      if (this.state === 'playing' && event.target.closest('a')) event.preventDefault();
+      if (this.state === 'playing' && (event.target as Element).closest('a')) event.preventDefault();
     };
     this.onWheel = (event) => {
       if (this.state === 'playing') event.preventDefault();
     };
     this.onTouchMove = (event) => {
-      if (this.state === 'playing' && event.target.closest('.pingu-touch-controls')) event.preventDefault();
+      if (this.state === 'playing' && (event.target as Element).closest('.pingu-touch-controls')) event.preventDefault();
     };
-    this.touchControls.querySelectorAll('[data-control]').forEach((button) => {
-      const code = button.dataset.control;
-      const release = () => this.input.release(code);
+    this.touchControls.querySelectorAll<HTMLElement>('[data-control]').forEach((button) => {
+      const code = button.dataset.control!;
+      const release = () => this.input!.release(code);
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
         button.setPointerCapture(event.pointerId);
-        this.input.press(code);
+        this.input!.press(code);
       });
       button.addEventListener('pointerup', release);
       button.addEventListener('pointercancel', release);
@@ -202,8 +252,8 @@ export class Game {
       </section>
     `;
     const best = this.overlay.querySelector('.pingu-menu-best-score');
-    best.textContent = `${String(this.hud.highValue).padStart(5, '0').slice(-5)} pts`;
-    this.overlay.querySelector('button').addEventListener('click', () => this.startRun());
+    best!.textContent = `${String(this.hud.highValue).padStart(5, '0').slice(-5)} pts`;
+    this.overlay.querySelector('button')!.addEventListener('click', () => this.startRun());
   }
 
   startRun(level = this.level) {
@@ -226,7 +276,7 @@ export class Game {
     this.elapsed = 0;
     this.lineSpeed = PLATFORMER.lineStartSpeed;
     this.transitionRemaining = 0;
-    const start = this.spawner.startPlatform;
+    const start = this.spawner.startPlatform!;
     this.pingu.platform = start;
     this.pingu.x = Math.max(0, Math.min(this.width - this.pingu.width, start.x + (start.width - this.pingu.width) / 2));
     this.pingu.y = start.y - this.pingu.height;
@@ -237,7 +287,7 @@ export class Game {
     this.pingu.ducking = false;
     this.pingu.jumpBuffer = 0;
     this.startY = this.pingu.y;
-    this.footerY = this.spawner.footerY;
+    this.footerY = this.spawner.footerY!;
     this.cameraY = start.y - this.height * 0.32;
     this.crusherY = this.pingu.y - PLATFORMER.crusherHeadStart;
     this.deathLockedUntil = performance.now() + 300;
@@ -258,13 +308,13 @@ export class Game {
     }
   }
 
-  gameOver(reason, sourceTag = '') {
+  gameOver(reason: string, sourceTag = '') {
     if (this.state !== 'playing') return;
     this.state = 'gameover';
     this.overlay.hidden = false;
     this.hud.hide();
     this.touchControls.hidden = true;
-    const hazardCopy = {
+    const hazardCopy: Record<string, string> = {
       a: 'Pingu clipped a link. Steer around the floating page hazards.',
       form: 'Pingu hit a form block. Use left and right to find a clear route.',
       h1: 'Pingu hit a heading slab. Steer around the tag-made hazards.',
@@ -311,7 +361,7 @@ export class Game {
     this.syncPageScroll();
   }
 
-  showEndCard(eyebrow, title, copy, buttonText) {
+  showEndCard(eyebrow: string, title: string, copy: string, buttonText: string) {
     this.overlay.hidden = false;
     this.overlay.innerHTML = `
       <section class="pingu-menu-card" role="dialog" aria-modal="true" aria-labelledby="pingu-end-title">
@@ -325,18 +375,18 @@ export class Game {
         <p class="pingu-menu-hint">Press Space to start again</p>
       </section>
     `;
-    this.overlay.querySelector('button').addEventListener('click', () => this.startRun());
+    this.overlay.querySelector('button')!.addEventListener('click', () => this.startRun());
     this.deathLockedUntil = performance.now() + 300;
   }
 
-  frame(now) {
+  frame(now: number) {
     const elapsed = Math.min((now - this.lastTime) / 1000, 0.25);
     this.lastTime = now;
     this.accumulator += elapsed;
 
     while (this.accumulator >= this.fixedStep) {
       this.update(this.fixedStep);
-      this.input.endFrame();
+      this.input!.endFrame();
       this.accumulator -= this.fixedStep;
     }
 
@@ -344,15 +394,15 @@ export class Game {
     this.frameId = requestAnimationFrame((time) => this.frame(time));
   }
 
-  update(deltaTime) {
-    if (this.input.wasPressed('F2')) this.debug = !this.debug;
-    if (this.input.wasPressed('KeyP', 'Escape')) this.pause();
-    if (this.input.wasPressed('KeyR') && this.state !== 'menu') {
+  update(deltaTime: number) {
+    if (this.input!.wasPressed('F2')) this.debug = !this.debug;
+    if (this.input!.wasPressed('KeyP', 'Escape')) this.pause();
+    if (this.input!.wasPressed('KeyR') && this.state !== 'menu') {
       this.startRun();
       return;
     }
     if ((this.state === 'menu' || this.state === 'gameover' || this.state === 'won') &&
-      this.input.wasPressed('Space', 'ArrowUp', 'KeyW') && performance.now() >= this.deathLockedUntil) {
+      this.input!.wasPressed('Space', 'ArrowUp', 'KeyW') && performance.now() >= this.deathLockedUntil) {
       this.startRun();
     }
     if (this.state === 'level-transition') {
@@ -381,7 +431,7 @@ export class Game {
     }
     const wasGrounded = this.pingu.grounded;
     const previous = { ...this.pingu.getHitbox() };
-    this.pingu.update(this.input, deltaTime, this.width);
+    this.pingu.update(this.input!, deltaTime, this.width);
     let current = this.pingu.getHitbox();
     const landing = this.spawner.findLanding(
       previous,
@@ -467,7 +517,7 @@ export class Game {
     const targetCameraY = this.pingu.y - this.height * PLATFORMER.cameraFollowRatio;
     this.cameraY = Math.max(this.cameraY, targetCameraY);
     this.progress = Math.max(0, Math.min(1, (this.pingu.y - this.startY) / Math.max(1, this.footerY - this.startY)));
-    for (const missed of this.spawner.getNewMissedPlatforms(this.cameraY)) {
+    for (const _missed of this.spawner.getNewMissedPlatforms(this.cameraY)) {
       this.missesInRow += 1;
       if (this.missesInRow >= PLATFORMER.missesBeforeGameOver) {
         this.gameOver('route');
@@ -489,7 +539,7 @@ export class Game {
   }
 
   render() {
-    const context = this.canvas.getContext('2d');
+    const context = this.canvas.getContext('2d')!;
     context.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     context.clearRect(0, 0, this.width, this.height);
     this.drawDesertBackground(context);
@@ -538,7 +588,7 @@ export class Game {
     );
   }
 
-  drawLevelBanner(context) {
+  drawLevelBanner(context: CanvasRenderingContext2D) {
     const fade = Math.min(
       1,
       this.transitionRemaining * 2,
@@ -557,7 +607,7 @@ export class Game {
     context.restore();
   }
 
-  drawDesertBackground(context) {
+  drawDesertBackground(context: CanvasRenderingContext2D) {
     const sky = context.createLinearGradient(0, 0, 0, this.height);
     if (this.level >= 2) {
       sky.addColorStop(0, LEVEL_TWO.skyTop);
