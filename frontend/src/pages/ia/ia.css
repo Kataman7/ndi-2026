@@ -38,8 +38,8 @@
   --silhouette: #51301f;
   --streak: #fff4e0;
   --night: 0;
-  --trail-ink: #3a2314;
-  --trail-muted: #4f3626;
+  --trail-ink: #183329;
+  --trail-muted: #1f3d31;
   --gutter: max(1.5rem, calc(50vw - 500px));
   margin: -1rem calc(50% - 50vw) 0;
   padding: 0 var(--gutter) 4rem;
@@ -63,8 +63,8 @@
   }
 }
 /* What the sky can carry: dark ink by day, light ink at night; the glass card follows. */
-.ia-room[data-sky='clair'] { --hero-ink: #2b1a10; --plate: #fffaf0d9; --plate-ink: #2b1a10; --plate-edge: #ffffff99; --chip: #2b1a1014; }
-.ia-room[data-sky='sombre'] { --hero-ink: #fbf1e2; --plate: #120f1ccc; --plate-ink: #fbf1e2; --plate-edge: #ffffff26; --chip: #ffffff1f; }
+.ia-room[data-sky='clair'] { --hero-ink: #183329; --plate: #fffefad9; --plate-ink: #183329; --plate-edge: #ffffff99; --chip: #18332914; }
+.ia-room[data-sky='sombre'] { --hero-ink: #faf8f1; --plate: #0f1814cc; --plate-ink: #faf8f1; --plate-edge: #ffffff26; --chip: #ffffff1f; }
 
 .ia-room h1 { margin: 0; font-size: clamp(3rem, 7.5vw, 5.25rem); font-weight: 850; letter-spacing: -.045em; line-height: .95; }
 .ia-room h2 { margin: 2.75rem 0 .9rem; font-size: 1.6rem; font-weight: 850; letter-spacing: -.025em; }
@@ -338,7 +338,7 @@
 .ridge-stop.is-passed .ridge-node { border-color: #103d2c; }
 .ridge-stop.is-ok .ridge-node { background: #103d2c; color: #fffaf0; border-color: #103d2c; }
 .ridge-stop.is-blocked .ridge-node { background: #b03a1e; color: #fffaf0; border-color: #b03a1e; }
-.ridge-stop.is-waiting .ridge-node, .ridge-stop.is-flagged .ridge-node { background: #f2a93b; color: #3a2314; border-color: #f2a93b; }
+.ridge-stop.is-waiting .ridge-node, .ridge-stop.is-flagged .ridge-node { background: #f2a93b; color: #183329; border-color: #f2a93b; }
 .ridge-stop.is-open .ridge-node { outline: 3px solid var(--trail-ink); outline-offset: 3px; }
 .ridge-label { margin-top: .3rem; font-weight: 850; font-size: 1.08rem; letter-spacing: -.02em; }
 .ridge-count { color: var(--trail-muted); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
