@@ -4,7 +4,7 @@ import App from './App'
 import { incidentView, serveApi } from './test/fixtures'
 import { mockFetch } from './test/fetch'
 
-// The Portale intro (no route) needs what jsdom lacks; its photos are not fetched here.
+// The optional intro needs what jsdom lacks; its photos are not fetched here.
 vi.mock('./portale/loadImages', () => ({ loadImages: async () => [null, null] }))
 window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never
 window.ResizeObserver ??= class {
@@ -26,10 +26,12 @@ afterEach(() => {
 })
 
 describe('<App />', () => {
-  it('opens a fresh visit on the Portale intro, whose button enters the cockpit', async () => {
+  it('opens the optional Portale intro with a direct link to the cockpit', async () => {
+    location.hash = '#/accueil'
     render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Seul dans le Namib Jamais seul' })).toBeTruthy()
     expect(screen.getAllByRole('link', { name: /Entrer dans le cockpit/ })[0].getAttribute('href')).toBe('#/')
+    expect(screen.getByRole('link', { name: 'Accès direct au cockpit' }).getAttribute('href')).toBe('#/')
     await act(async () => {
       location.hash = '#/'
       window.dispatchEvent(new HashChangeEvent('hashchange'))
@@ -52,8 +54,8 @@ describe('<App />', () => {
     expect(document.querySelector('.portal-out')).toBeNull()
   })
 
-  it('opens on the cockpit', async () => {
-    location.hash = '#/'
+  it('opens a fresh visit directly on the cockpit', async () => {
+    location.hash = ''
     render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Cockpit' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Cockpit' }).getAttribute('aria-current')).toBe('page')

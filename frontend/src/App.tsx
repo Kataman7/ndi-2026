@@ -33,9 +33,7 @@ type Route = keyof typeof ROUTES
 type RouteState = { route: Route; incidentId?: string; incidentError?: string }
 
 function useRoute(): RouteState {
-  // No hash at all (a fresh visit): the intro. « #/ » is the cockpit, as before.
   const read = (): RouteState => {
-    if (!location.hash) return { route: 'accueil' }
     const r = location.hash.replace(/^#\/?/, '')
     const segments = r.split('/')
     if (segments[0] === 'incidents') {
