@@ -280,7 +280,7 @@
 @keyframes ia-haze { from { opacity: .25; } to { opacity: .5; } }
 
 /* ───────── The trail: a track winding across the foreground sand ───────── */
-.ia-trail { margin: -1px calc(-1 * var(--gutter)) 0; padding: 1.25rem var(--gutter) 2rem; background: var(--sand); color: var(--trail-ink); transition: background-color .6s ease; }
+.ia-trail { margin: -1px calc(-1 * var(--gutter)) 0; padding: 1.25rem var(--gutter) 2rem; background: var(--sand); color: var(--trail-ink); transition: background-color .15s ease; }
 .ia-trail .error { color: var(--trail-ink); font-weight: 750; }
 .ridge { margin: 0; }
 .ridge-track { position: relative; height: 8.4rem; margin: 0 3.2rem; }
