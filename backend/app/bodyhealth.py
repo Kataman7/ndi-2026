@@ -21,6 +21,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
+from starlette.datastructures import State
 
 from app import alerts, textmode
 from app.alerts import (
@@ -227,10 +228,10 @@ Care = Annotated[CareStore, Depends(get_care)]
 
 
 def send_sos(
-    request: Request, bh: BodyHealth, trigger: Literal["manuel", "automatique"], incident: Incident | None, log: Logger
+    state: State, bh: BodyHealth, trigger: Literal["manuel", "automatique"], incident: Incident | None, log: Logger
 ) -> Sos:
     """Record an SOS with position and vitals, and push it to the HQ alert banner."""
-    care: CareStore = request.app.state.care
+    care: CareStore = state.care
     sos = care.add_sos(
         Sos(
             id="",
@@ -245,7 +246,7 @@ def send_sos(
     )
     what = incident.title if incident else "SOS manuel de l'explorateur"
     alerts.record(
-        request.app.state.alerts,
+        state.alerts,
         alerts.AlertIn(
             kind="manual",
             severity="critical",
@@ -258,8 +259,14 @@ def send_sos(
     return sos
 
 
-def build(request: Request, at: datetime, log: Logger) -> BodyHealth:
-    state = request.app.state
+def build(state: State, at: datetime, log: Logger) -> BodyHealth:
+    # Keep the deadline check and its SOS publication atomic with scenario
+    # changes, acknowledgement and other evaluations of the same incident.
+    with state.care.lock:
+        return _build(state, at, log)
+
+
+def _build(state: State, at: datetime, log: Logger) -> BodyHealth:
     care: CareStore = state.care
     connected, missing = state.wearable.read()
     snap = state.sim.snapshot(at)
@@ -306,7 +313,7 @@ def build(request: Request, at: datetime, log: Logger) -> BodyHealth:
     )
     esc = result.escalation
     if esc.status == "awaiting_confirmation" and esc.remaining_s == 0:
-        send_sos(request, result, "automatique", care.find(esc.incident_id), log)
+        send_sos(state, result, "automatique", care.find(esc.incident_id), log)
         result.escalation = care.escalation(at)
     return result
 
@@ -314,7 +321,7 @@ def build(request: Request, at: datetime, log: Logger) -> BodyHealth:
 @router.get("")
 def body_health(request: Request, now: Now, log: Log) -> BodyHealth:
     """Vital signs, overall risk, affected body zones, incidents with first aid, escalation."""
-    result = build(request, now(), log)
+    result = build(request.app.state, now(), log)
     if textmode.is_terminal(request):
         return textmode.text(render(result))
     return result
@@ -353,7 +360,7 @@ def set_sensor(data: SensorIn, request: Request, wearable: Wearable, now: Now, l
         )
     else:
         log.info("capteur santé connecté", component="bodyhealth")
-    return build(request, now(), log)
+    return build(request.app.state, now(), log)
 
 
 @router.get("/weather")
@@ -381,7 +388,7 @@ def start_scenario(data: ScenarioIn, request: Request, care: Care, now: Now, log
         raise HTTPException(404, "scenario not found")
     care.start(data.scenario_id, now())
     log.info("scénario santé", component="bodyhealth", scenario=data.scenario_id or "arrêt")
-    return build(request, now(), log)
+    return build(request.app.state, now(), log)
 
 
 @router.post("/reset")
@@ -389,7 +396,7 @@ def reset(request: Request, care: Care, wearable: Wearable, now: Now, log: Log) 
     """Back to live sensors: no scenario, wearable connected. The SOS log is kept."""
     care.start(None, now())
     wearable.set(SensorIn())
-    return build(request, now(), log)
+    return build(request.app.state, now(), log)
 
 
 def found(item, what: str):
@@ -421,9 +428,9 @@ def sos_history(care: Care) -> list[Sos]:
 @router.post("/sos", status_code=201)
 def trigger_sos(data: SosIn, request: Request, care: Care, now: Now, log: Log) -> Sos:
     """Manual SOS: position, vitals and the incident (if any) sent to the HQ."""
-    bh = build(request, now(), log)
+    bh = build(request.app.state, now(), log)
     incident = found(care.find(data.incident_id), "incident") if data.incident_id else None
-    return send_sos(request, bh, "manuel", incident, log)
+    return send_sos(request.app.state, bh, "manuel", incident, log)
 
 
 @router.post("/sos/{sos_id}/ack")

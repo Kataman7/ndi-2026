@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { usePoll } from '../usePoll'
 import { AdvicePanel } from './AdvicePanel'
@@ -26,6 +26,7 @@ export function BodyHealth() {
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [tab, setTab] = useState<'scenarios' | 'trends'>('scenarios')
+  const main = useRef<HTMLElement>(null)
 
   useEffect(() => {
     if (!toast) return
@@ -61,7 +62,10 @@ export function BodyHealth() {
 
   return (
     <div className="bh">
-      <a className="bh-skip" href="#bh-main">
+      <a className="bh-skip" href="#bh-main" onClick={(event) => {
+        event.preventDefault()
+        main.current?.focus()
+      }}>
         Aller au contenu
       </a>
       <HeaderBar data={data} live={!error} sending={busy} onSos={() => sos()} />
@@ -77,7 +81,7 @@ export function BodyHealth() {
         </div>
       )}
 
-      <main id="bh-main" className="bh-grid">
+      <main ref={main} id="bh-main" className="bh-grid" tabIndex={-1}>
         <section className="bh-center" aria-label="Carte du corps">
           <Anatomy3D zones={data.zones} risk={data.risk} />
         </section>
