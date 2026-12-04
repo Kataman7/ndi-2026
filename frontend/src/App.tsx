@@ -15,6 +15,7 @@ const MapCockpit = lazy(() => import('./namib/Cockpit').then(({ Cockpit }) => ({
 const Portale = lazy(() => import('./portale/Portale').then(({ Portale }) => ({ default: Portale })))
 const BodyHealth = lazy(() => import('./bodyhealth/BodyHealth').then(({ BodyHealth }) => ({ default: BodyHealth })))
 const Escape = lazy(() => import('./escape/Escape').then(({ Escape }) => ({ default: Escape })))
+const PinguGame = lazy(() => import('./game/Game').then(({ Game }) => ({ default: Game })))
 
 // Minimal hash router: no dependency, works with the SPA fallback of the backend.
 const ROUTES = {
@@ -29,6 +30,7 @@ const ROUTES = {
   ia: { label: 'IA', page: Assistant },
   'admin/logs': { label: 'Logs', page: Logs },
   incidents: { label: 'Incidents', page: Incident },
+  game: { label: 'Pingu', page: PinguGame },
 } as const
 type Route = keyof typeof ROUTES
 
@@ -101,6 +103,15 @@ export default function App() {
         <div key={route.route} className="enter">
           <BodyHealth />
         </div>
+      </Suspense>
+    )
+  }
+
+  if (route.route === 'game') {
+    // Full-screen: the game turns this route's own page into the level.
+    return (
+      <Suspense fallback={<main aria-busy="true">Chargement du jeu…</main>}>
+        <PinguGame />
       </Suspense>
     )
   }
