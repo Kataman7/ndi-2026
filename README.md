@@ -27,6 +27,14 @@ make dev          # API :8080 (auto-reload) + Vite :5173 (proxy /api et /mcp)
 | `make build`  | build du front dans `backend/web/dist`, servi par FastAPI          |
 | `make docker` | image `ndi-2026` (healthcheck hors ligne)                          |
 
+### Imagerie Google Earth (optionnel)
+
+Le bouton **Google Earth** de la carte affiche l'imagerie satellite Google directement sous nos
+itinéraires (Map Tiles API), sans ouvrir d'onglet. Il faut une clé Google Maps avec la
+*Map Tiles API* activée : soit `VITE_GOOGLE_MAPS_KEY` dans `frontend/.env.local` (voir
+`frontend/.env.example`), soit saisie dans l'app (gardée sur l'appareil). Restreindre la clé
+à nos domaines dans la console Google Cloud.
+
 Doc interactive de l'API : http://localhost:8080/docs
 
 ## Les 4 chantiers du sujet
@@ -74,7 +82,7 @@ Socle commun :
 | **Développez façon TPS** (Toyota) | `.github/workflows/tps-challenge.yml` (copié tel quel, ne pas modifier). Couverture backend en Cobertura (pytest-cov) et front en LCOV (Vitest), toutes deux reprises par le pipeline Toyota. |
 | **curl-moi ça** | `curl <host>/` affiche le cockpit, les alertes et les prévisions en texte UTF-8 sur 80 colonnes. Aussi `/api/cockpit`, `/api/alerts`, `/api/hq/summary`. `?format=text` pour forcer. |
 | **Un café, deux sucres, trois erreurs dans les logs** | logs JSON (stdout + mémoire), `request_id` partout, composants métier (`alerts`, `checklist`, `vigilance`, `mcp`…), page `#/admin/logs`. |
-| **IA qu'à demander (MCP)** | 10 outils dont `find_safe_window` (créneau de sortie sûr), clés lecteur / opérateur, propositions validées par un clic humain sur le cockpit (aucun outil pour valider), mode jury, bouclier anti-injection, prompts et ressources, activité en direct sur la page `#/ia`. Guide et démo : [docs/MCP.md](docs/MCP.md). |
+| **IA qu'à demander (MCP)** | 10 outils dont `find_safe_window` (créneau de sortie sûr), clés lecteur / opérateur, écriture en deux temps avec confirmation humaine, bouclier anti-injection, prompts et ressources, activité en direct sur la page `#/ia`. Guide et démo : [docs/MCP.md](docs/MCP.md). |
 
 Avant de commencer : [REGLES_EQUIPE.md](REGLES_EQUIPE.md) (règles de la nuit), puis
 [CONTRIBUTING.md](CONTRIBUTING.md) (comment coder et tester).

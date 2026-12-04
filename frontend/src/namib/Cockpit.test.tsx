@@ -1,8 +1,7 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
-import { Map as LeafletMap, latLng } from 'leaflet'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { mockFetch } from '../test/fetch'
 import { Cockpit } from './Cockpit'
-import { canyon, timing } from './mission'
 
 vi.hoisted(() => {
   // Leaflet checks for SVG support when its module loads. jsdom implements the
@@ -14,6 +13,7 @@ vi.hoisted(() => {
 })
 
 beforeEach(() => {
+  window.localStorage.clear()
   vi.useFakeTimers()
   vi.stubGlobal('ResizeObserver', class {
     observe() {}
@@ -29,7 +29,7 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function click(name: string) {
+function click(name: string | RegExp) {
   fireEvent.click(screen.getByRole('button', { name }))
 }
 
@@ -39,9 +39,23 @@ function prepare() {
   }
 }
 
-it('plays the field mission, records the scout alert and continues on the chosen alternate', () => {
+function wait(ms: number) {
+  act(() => { vi.advanceTimersByTime(ms) })
+}
+
+function key(name: string, target: Element | Window = window) {
+  fireEvent.keyDown(target, { key: name })
+}
+
+const dock = () => screen.getByRole('region', { name: 'Camera scout controls' })
+const map = () => screen.getByRole('region', { name: 'Interactive expedition map' })
+const clickMap = (x = 700, y = 400) => fireEvent.click(map(), { clientX: x, clientY: y })
+
+it('spots the snake, suggests the safest way round, checks it and reaches the canyon', () => {
   render(<Cockpit />)
-  expect((screen.getByRole('button', { name: 'Start mission' }) as HTMLButtonElement).disabled).toBe(true)
+  expect((screen.getByRole('button', { name: /Start mission/ }) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByText('Tick the 3 remaining checks to unlock the start.')).toBeTruthy()
+  expect(screen.getByRole('radio', { name: /^Main access road,/ })).toBeTruthy()
 
   click('Zoom in')
   click('Zoom out')
@@ -50,38 +64,46 @@ it('plays the field mission, records the scout alert and continues on the chosen
   expect(screen.getByRole('button', { name: 'Follow explorer' }).getAttribute('aria-pressed')).toBe('true')
   click('Zoom in')
   expect(screen.getByRole('button', { name: 'Follow explorer' }).getAttribute('aria-pressed')).toBe('false')
-  click('Recenter on route')
   prepare()
-  click('Start mission')
-  act(() => { vi.advanceTimersByTime(timing.observation) })
+  click(/Start mission/)
+  wait(4000)
 
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Possible snake' })).toBeTruthy()
   expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
-  click('Preview alternate route')
-  expect(screen.getByRole('heading', { name: 'Preview alternate route' })).toBeTruthy()
-  expect(screen.getByText('Alternate', { exact: true })).toBeTruthy()
-  click('Keep current route')
-  click('Preview alternate route')
-  click('Use alternate route')
-  expect(screen.getByText('Gravel track', { exact: true })).toBeTruthy()
+  expect(screen.getByText('CH2019 spotted: Possible snake.')).toBeTruthy()
+  expect(screen.getByText('Safest way to Sesriem Canyon')).toBeTruthy()
+  expect(screen.getByText('Safer route', { exact: true })).toBeTruthy()
+  expect(screen.getByTitle('Open Possible snake')).toBeTruthy()
 
-  click('Resume mission')
-  act(() => { vi.advanceTimersByTime(timing.arrival - timing.observation) })
+  // The scout goes to check the suggested way on its own.
+  wait(10_000)
+  expect(screen.getByText('Checked · clear')).toBeTruthy()
+  expect(screen.getByText('CH2019 checked the safest way to Sesriem Canyon: clear.')).toBeTruthy()
+  click('Keep current route')
+  click(/Possible snake · on your route/)
+  click(/Use safest route/)
+  expect(screen.getByText(/^Rerouted: /)).toBeTruthy()
+  expect(screen.queryByText(/on your route/)).toBeNull()
+  click(/Resume mission/)
+  click('Speed 4x')
+  wait(20_000)
   expect(screen.getByText('The explorer has reached the destination.')).toBeTruthy()
+  expect(screen.getByText('The explorer reached Sesriem Canyon.')).toBeTruthy()
   click('Reset mission')
   expect((screen.getByRole('checkbox', { name: 'Water supply' }) as HTMLInputElement).checked).toBe(false)
-  expect(screen.queryByTitle('Open scout observation')).toBeNull()
+  expect(screen.queryByTitle('Open Possible snake')).toBeNull()
+  expect(window.localStorage.getItem('namib.speed')).toBe('4')
 })
 
-it('shares the selected route and exposes both robots in base camp', () => {
+it('heads for any destination and shows the plan in base camp', () => {
   render(<Cockpit backToCockpit />)
-  fireEvent.click(screen.getByRole('radio', { name: 'Gravel track, 12 minutes' }))
   fireEvent.change(screen.getByRole('combobox', { name: 'Destination' }), { target: { value: 'dune' } })
   expect(screen.getByRole('heading', { name: 'Elim Dune' })).toBeTruthy()
+  fireEvent.click(screen.getAllByRole('radio')[0])
   prepare()
-  click('Start mission')
-  act(() => { vi.advanceTimersByTime(timing.observation) })
-  click('Pause mission')
+  click(/Start mission/)
+  wait(2000)
+  click(/Pause mission/)
   click('Base camp')
   expect(screen.getByText('None reported')).toBeTruthy()
   expect(screen.getByText('Dune trail')).toBeTruthy()
@@ -90,7 +112,137 @@ it('shares the selected route and exposes both robots in base camp', () => {
   click('Back to mission')
   fireEvent.click(screen.getByTitle('Explorer'))
   expect(screen.getByRole('heading', { name: 'Explorer' })).toBeTruthy()
+  expect(screen.getByText('Walking to Elim Dune')).toBeTruthy()
   expect(screen.getByRole('link', { name: 'Back to cockpit' }).getAttribute('href')).toBe('#/')
+})
+
+it('lets the scout be driven by hand and scan the way to any destination before leaving', () => {
+  render(<Cockpit />)
+  click('Manual')
+  expect(window.localStorage.getItem('namib.scoutMode')).toBe('manual')
+  expect(screen.getByRole('group', { name: 'Map clicks move' })).toBeTruthy()
+  const scanTo = screen.getByRole('group', { name: 'Scan the way to' })
+  fireEvent.click(within(scanTo).getByRole('button', { name: 'Sesriem Canyon' }))
+  expect(dock().textContent).toContain('Scanning the way to Sesriem Canyon')
+  wait(4000)
+
+  // Found before departure: the route list now puts the safe way first and flags the road.
+  expect(screen.getByRole('heading', { name: 'Possible snake' })).toBeTruthy()
+  key('Escape')
+  expect(screen.getByRole('radio', { name: /^Gravel track,/ })).toBeTruthy()
+  expect(screen.getAllByText('Possible snake').length).toBeGreaterThan(0)
+  wait(20_000)
+
+  clickMap()
+  expect(dock().textContent).toContain('Scanning to the chosen point')
+  click('Stop')
+  expect(dock().textContent).toContain('Standing by')
+  const clicks = screen.getByRole('group', { name: 'Map clicks move' })
+  fireEvent.click(within(clicks).getByRole('button', { name: 'Explorer' }))
+  clickMap()
+  expect(screen.getByText('Routing through your point')).toBeTruthy()
+  fireEvent.click(within(clicks).getByRole('button', { name: 'CH2019' }))
+  fireEvent.click(screen.getByTitle('CH2019'))
+  expect(screen.getByText('Manual', { selector: 'strong' })).toBeTruthy()
+  click(/Open latest observation/)
+  expect(screen.getByRole('heading', { name: 'Possible snake' })).toBeTruthy()
+  expect(screen.getByText(/Not on the explorer's route|Safest way/)).toBeTruthy()
+  fireEvent.click(within(dock()).getByRole('button', { name: /Auto/ }))
+  expect(screen.queryByRole('group', { name: 'Map clicks move' })).toBeNull()
+})
+
+it('routes the explorer through any track and lets them walk anywhere', () => {
+  render(<Cockpit />)
+  // Before departure, a click on the map makes the route go through that point.
+  clickMap()
+  expect(screen.getAllByText('Routing through your point').length).toBe(1)
+  expect(screen.getByRole('radio', { name: /^Via your point|,/ })).toBeTruthy()
+  click('Clear')
+  expect(screen.queryByText('Routing through your point')).toBeNull()
+
+  prepare()
+  click(/Start mission/)
+  wait(800)
+  key('w')
+  expect(screen.getByRole('button', { name: 'Free walk' }).getAttribute('aria-pressed')).toBe('true')
+  clickMap(900, 300)
+  expect(screen.getByRole('heading', { name: 'Chosen point' })).toBeTruthy()
+  expect(screen.getByText(/Walking to the chosen point/)).toBeTruthy()
+  click('Speed 4x')
+  wait(40_000)
+  expect(screen.getByText(/Waiting here/)).toBeTruthy()
+
+  fireEvent.click(within(screen.getByRole('group', { name: 'Head for' })).getByRole('button', { name: 'Ridge viewpoint' }))
+  expect(screen.getByText(/Walking to Ridge viewpoint/)).toBeTruthy()
+  key('W')
+  expect(screen.getByRole('button', { name: 'Follow route' }).getAttribute('aria-pressed')).toBe('true')
+  clickMap(500, 500)
+  expect(screen.getByText('Routing through your point')).toBeTruthy()
+  click('Clear')
+  fireEvent.click(screen.getByTitle('Explorer'))
+  expect(screen.getByText('Follow route', { selector: 'strong' })).toBeTruthy()
+})
+
+it('answers keyboard shortcuts without stealing keys from form fields', () => {
+  render(<Cockpit />)
+  key('?')
+  expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts list' })).toBeTruthy()
+  key('Escape')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  click('Keyboard shortcuts')
+  click('Keyboard shortcuts')
+
+  key('m')
+  expect(screen.getByRole('button', { name: /Manual/ }).getAttribute('aria-pressed')).toBe('true')
+  key('M')
+  expect(screen.getByRole('button', { name: /Auto/ }).getAttribute('aria-pressed')).toBe('true')
+  key('m', screen.getByRole('combobox', { name: 'Destination' }))
+  expect(screen.getByRole('button', { name: /Auto/ }).getAttribute('aria-pressed')).toBe('true')
+
+  key(' ')
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  prepare()
+  key(' ', screen.getByRole('button', { name: 'Satellite' }))
+  expect(screen.queryByRole('progressbar')).toBeNull()
+  key(' ')
+  expect(screen.getByRole('progressbar', { name: 'Mission progress' })).toBeTruthy()
+  key('x')
+  expect(screen.getByRole('button', { name: 'Speed 2x' }).getAttribute('aria-pressed')).toBe('true')
+  key('r')
+  key('f')
+  expect(screen.getByRole('button', { name: 'Follow explorer' }).getAttribute('aria-pressed')).toBe('true')
+  key('S')
+  wait(3000)
+  expect(screen.getByRole('heading', { name: 'Possible snake' })).toBeTruthy()
+  click('View')
+  click('Dismiss notification')
+})
+
+it('lets base camp and the field revisit the same observation', () => {
+  render(<Cockpit />)
+  fireEvent.click(screen.getByRole('link', { name: 'Skip to mission controls' }))
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Mission controls' }))
+  fireEvent.click(screen.getByTitle('CH2019'))
+  expect(screen.getByText('−71 dBm')).toBeTruthy()
+  expect(screen.getByText('Automatic')).toBeTruthy()
+  expect(screen.queryByRole('button', { name: /Open latest observation/ })).toBeNull()
+  click('Back to mission')
+
+  prepare()
+  click(/Start mission/)
+  wait(4000)
+  click('Base camp')
+  expect(screen.getByText('1 unconfirmed')).toBeTruthy()
+  click(/Possible snake · on your route/)
+  expect(screen.getByRole('heading', { name: 'Possible snake' })).toBeTruthy()
+
+  click('Field')
+  fireEvent.click(screen.getByTitle('CH2019'))
+  click(/Open latest observation/)
+  expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
+  click('Back to mission')
+  fireEvent.click(screen.getByTitle('Open Possible snake'))
+  expect(screen.getByRole('heading', { name: 'Possible snake' })).toBeTruthy()
 })
 
 it('switches basemaps and expands the phone map without changing the mission', () => {
@@ -100,14 +252,58 @@ it('switches basemaps and expands the phone map without changing the mission', (
   click('Streets')
   expect(screen.getByRole('link', { name: /OpenStreetMap/ })).toBeTruthy()
   expect(container.querySelector('img[src="/namib/sesriem-satellite.jpg"]')).toBeNull()
+  expect(window.localStorage.getItem('namib.basemap')).toBe('streets')
   click('Satellite')
   expect(screen.getByRole('link', { name: 'EOxCloudless' })).toBeTruthy()
-  expect(screen.getByRole('link', { name: /Google Earth/ }).getAttribute('href')).toMatch(/^https:\/\/earth\.google\.com\//)
+  expect(screen.queryByRole('link', { name: /Google Earth/ })).toBeNull()
   click('Expand map')
   expect(container.querySelector('.namib-map-shell.is-expanded')).toBeTruthy()
   click('Shrink map')
   expect(container.querySelector('.namib-map-shell.is-expanded')).toBeNull()
   expect(screen.getByRole('heading', { name: 'Sesriem Canyon' })).toBeTruthy()
+})
+
+it('shows Google Earth imagery inside the map once a key is given', async () => {
+  const fetch = mockFetch((url) => url.includes('createSession')
+    ? { body: { session: 'session-1', expiry: '4102444800' } }
+    : { body: { copyright: 'Imagery ©2026 Airbus' } })
+  const { container } = render(<Cockpit />)
+
+  click(/Google Earth/)
+  const form = screen.getByRole('form', { name: 'Google Earth imagery' })
+  expect(form).toBeTruthy()
+  expect((screen.getByRole('button', { name: 'Use key' }) as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.input(screen.getByLabelText('Google Maps API key'), { target: { value: ' AIza-test-key ' } })
+  click('Use key')
+  await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+  await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+
+  expect(fetch.mock.calls[0][0]).toBe('https://tile.googleapis.com/v1/createSession?key=AIza-test-key')
+  expect(screen.getByRole('button', { name: /Google Earth/ }).getAttribute('aria-pressed')).toBe('true')
+  expect(container.querySelector('img[src*="tile.googleapis.com/v1/2dtiles/"]')).toBeTruthy()
+  expect(container.querySelector('.namib-map-credit')?.textContent).toContain('Imagery ©2026 Airbus')
+  expect(window.localStorage.getItem('namib.googleMapsKey')).toBe('AIza-test-key')
+
+  click('Google Maps key settings')
+  expect(screen.getByText('-key')).toBeTruthy()
+  key('Escape')
+  expect(screen.queryByRole('form', { name: 'Google Earth imagery' })).toBeNull()
+  click('Google Maps key settings')
+  click('Forget key')
+  expect(window.localStorage.getItem('namib.googleMapsKey')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Satellite' }).getAttribute('aria-pressed')).toBe('true')
+})
+
+it('explains a refused Google key and falls back to the bundled imagery', async () => {
+  window.localStorage.setItem('namib.googleMapsKey', 'bad-key')
+  window.localStorage.setItem('namib.basemap', 'google')
+  mockFetch(() => ({ status: 400, body: { error: { message: 'API key not valid.' } } }))
+  render(<Cockpit />)
+  await act(async () => { await vi.advanceTimersByTimeAsync(10) })
+  expect(screen.getByRole('alert').textContent).toContain('API key not valid.')
+  expect(screen.getByRole('button', { name: 'Satellite' }).getAttribute('aria-pressed')).toBe('true')
+  click('Close')
+  expect(screen.queryByRole('alert')).toBeNull()
 })
 
 it('keeps manual map navigation available while following on a narrow screen', () => {
@@ -133,72 +329,4 @@ it('keeps manual map navigation available while following on a narrow screen', (
   click('Follow explorer')
   click('Follow explorer')
   expect(follow.getAttribute('aria-pressed')).toBe('false')
-})
-
-it('lets base camp and the field revisit the same observation', () => {
-  render(<Cockpit />)
-  fireEvent.click(screen.getByRole('link', { name: 'Skip to mission controls' }))
-  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Mission controls' }))
-  fireEvent.click(screen.getByTitle('CH2019'))
-  expect(screen.getByText('−71 dBm')).toBeTruthy()
-  expect(screen.queryByRole('button', { name: 'Open latest observation' })).toBeNull()
-  click('Back to mission')
-
-  prepare()
-  click('Start mission')
-  act(() => { vi.advanceTimersByTime(timing.observation) })
-  click('Base camp')
-  expect(screen.getByText('1 unconfirmed')).toBeTruthy()
-  click('Possible snake ahead')
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
-
-  click('Field')
-  fireEvent.click(screen.getByTitle('CH2019'))
-  click('Open latest observation')
-  expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
-  click('Back to mission')
-  fireEvent.click(screen.getByTitle('Open scout observation'))
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
-})
-
-it('starts a planned trip after a valid map pick and a new route check', () => {
-  const view = vi.spyOn(LeafletMap.prototype, 'setView')
-  render(<Cockpit />)
-  const interactiveMap = view.mock.contexts[0] as LeafletMap
-  prepare()
-  click('Choisir sur la carte')
-
-  act(() => { interactiveMap.fire('click', { latlng: latLng(-24.54, 15.85) }) })
-  expect(screen.getByRole('alert').textContent).toContain('Aucun trajet')
-  act(() => { interactiveMap.fire('click', { latlng: latLng(canyon) }) })
-  expect(screen.getByRole('heading', { name: 'Point sur la carte' })).toBeTruthy()
-  expect(interactiveMap.getContainer().classList.contains('leaflet-container')).toBe(true)
-  fireEvent.click(screen.getByRole('radio', { name: /Moins exposé/ }))
-  const routeSaved = screen.getByRole('checkbox', { name: 'Route saved' }) as HTMLInputElement
-  expect(routeSaved.checked).toBe(false)
-  fireEvent.click(routeSaved)
-  click('Start mission')
-  expect(screen.getByRole('progressbar', { name: 'Mission progress' })).toBeTruthy()
-  act(() => { vi.advanceTimersByTime(timing.arrival) })
-  expect(screen.getByText('The explorer has reached the destination.')).toBeTruthy()
-})
-
-it('previews, dispatches and stops rover commands independently of the expedition', () => {
-  const view = vi.spyOn(LeafletMap.prototype, 'setView')
-  render(<Cockpit />)
-  fireEvent.click(screen.getByTitle('CH2019'))
-  click('Explorer un point')
-  expect((screen.getByRole('button', { name: 'Confirmer l’envoi' }) as HTMLButtonElement).disabled).toBe(true)
-  act(() => { (view.mock.contexts[0] as LeafletMap).fire('click', { latlng: latLng(canyon) }) })
-  expect(screen.getByText('Objectif')).toBeTruthy()
-  click('Confirmer l’envoi')
-  expect(screen.getByText('En route')).toBeTruthy()
-  act(() => { vi.advanceTimersByTime(18080) })
-  expect(screen.getByText('Point atteint')).toBeTruthy()
-  click('Ronde autour de moi')
-  fireEvent.change(screen.getByRole('combobox', { name: 'Rayon de ronde' }), { target: { value: '200' } })
-  click('Confirmer l’envoi')
-  expect(screen.getByText('En ronde')).toBeTruthy()
-  click('Arrêter le robot')
-  expect(screen.getByText('À l’arrêt')).toBeTruthy()
 })

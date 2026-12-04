@@ -1,50 +1,70 @@
 import { expect, it } from 'vitest'
-import { actorPositions, camp, observation, routeProgress, routes, timing } from './mission'
+import {
+  camp, coverage, describe, destinationIds, distanceToPath, edges, hazardById, hazards, metresBetween, minutes,
+  planPath, places, pointAlongPath, pointBack, roverPosition, routeOptions, snap, summary,
+} from './mission'
 
-it('runs each route from camp to its destination', () => {
-  for (const route of ['access-road', 'gravel-track', 'dune-trail'] as const) {
-    expect(actorPositions(route, 0, false).explorer).toEqual(camp)
-    expect(actorPositions(route, timing.arrival, false).explorer).toEqual(routes[route].points.at(-1))
-    expect(routeProgress(route, timing.arrival).remaining).toEqual([])
+const canyon = places.canyon.at
+
+it('links every destination to the camp through the track network', () => {
+  for (const id of destinationIds) {
+    const path = planPath(camp, places[id].at)
+    expect(path.points[0]).toEqual(camp)
+    expect(path.points.at(-1)).toEqual(places[id].at)
+    expect(path.names).not.toContain('Off-track')
+    expect(path.ms).toBeGreaterThan(0)
   }
+  expect(edges.every((edge) => edge.length > 100)).toBe(true)
+  expect(hazards).toHaveLength(6)
 })
 
-it('keeps the explorer in place when switching routes at the scout alert', () => {
-  const current = actorPositions('access-road', timing.observation, true)
-  const alternate = actorPositions('gravel-track', timing.observation, true)
+it('takes the road by default and goes round a known hazard', () => {
+  const direct = planPath(camp, canyon)
+  expect(summary(direct)).toBe('Main access road')
+  expect(direct.hazards).toEqual([])
 
-  expect(alternate.explorer).toEqual(current.explorer)
-  expect(alternate.CH2019).toEqual(observation.position)
-  expect(current.CH2019).not.toEqual(current.explorer)
-  expect(routeProgress('access-road', timing.observation).traveled).toEqual(
-    routeProgress('gravel-track', timing.observation).traveled,
-  )
-  expect(routeProgress('gravel-track', timing.observation).remaining[0]).toEqual(current.explorer)
+  const known = [hazardById.snake]
+  const safe = planPath(camp, canyon, { known })
+  expect(summary(safe)).toBe('Gravel track')
+  expect(safe.hazards).toEqual([])
+  expect(describe(camp, direct.waypoints, known).hazards).toEqual([hazardById.snake])
 })
 
-it('covers similar distance in equal time on short and long segments', () => {
-  function distanceBetween(start: number, end: number) {
-    const [lat, lng] = actorPositions('dune-trail', start, false).explorer
-    const [nextLat, nextLng] = actorPositions('dune-trail', end, false).explorer
-    return Math.hypot(nextLat - lat, (nextLng - lng) * Math.cos(lat * Math.PI / 180))
-  }
-  const shortSegment = distanceBetween(0, 800)
-  const longSegment = distanceBetween(4000, 4800)
-  expect(longSegment / shortSegment).toBeCloseTo(1, 3)
+it('offers different alternatives, safest first', () => {
+  const options = routeOptions(camp, canyon, [hazardById.snake])
+  expect(options.map(summary)).toEqual(['Gravel track', 'Main access road → Wash crossing → Gravel track', expect.any(String)])
+  expect(new Set(options.map(summary)).size).toBe(options.length)
+  expect(minutes(options[0].ms)).toBeGreaterThan(0)
 })
 
-it('holds the scout at the observation as the explorer continues', () => {
-  const atReport = actorPositions('access-road', timing.observation, true)
-  const later = actorPositions('gravel-track', 9000, true)
-  expect(later.CH2019).toEqual(atReport.CH2019)
-  expect(later.explorer).not.toEqual(atReport.explorer)
-  expect(later.QrX16).not.toEqual(later.explorer)
+it('still finds a way when every route passes a hazard, and says so', () => {
+  const known = [hazardById.rockfall, hazardById['flash-flood']]
+  const path = planPath(camp, places.riverbed.at, { known })
+  expect(path.points.at(-1)).toEqual(places.riverbed.at)
+  expect(path.hazards.length).toBeGreaterThan(0)
 })
 
-it('starts the robots apart and records two deliveries of one observation', () => {
-  const positions = actorPositions('access-road', 0, false)
-  expect(positions.CH2019).not.toEqual(positions.QrX16)
-  expect(positions.QrX16).not.toEqual(positions.explorer)
-  expect(new Set(observation.receipts.map((receipt) => receipt.id)).size).toBe(2)
-  expect(new Set(observation.receipts.map((receipt) => receipt.observationId)).size).toBe(1)
+it('walks off-track to a point away from the tracks', () => {
+  const point: [number, number] = [-24.5, 15.84]
+  expect(snap(point).gap).toBeGreaterThan(200)
+  const path = planPath(camp, point)
+  expect(path.names.at(-1)).toBe('Off-track')
+  expect(path.points.at(-1)).toEqual(point)
+  const fromOff = planPath(point, camp)
+  expect(fromOff.names[0]).toBe('Off-track')
+  expect(summary(describe(camp, [], []))).toBe('Direct')
+})
+
+it('measures paths, coverage and the support rover position', () => {
+  const road = planPath(camp, canyon).points
+  expect(distanceToPath(hazardById.snake.at, road)).toBeLessThan(1)
+  expect(distanceToPath(camp, [camp])).toBe(0)
+  expect(coverage(road, [road])).toBe(1)
+  expect(coverage(road, [])).toBe(0)
+  expect(coverage([camp], [])).toBe(1)
+  expect(pointAlongPath(road, 1e9)).toEqual(canyon)
+  expect(roverPosition([camp], 0)).not.toEqual(camp)
+  expect(metresBetween(roverPosition(road, 10_000), canyon)).toBeCloseTo(400, 0)
+  expect(pointBack([camp], 400)).toEqual(camp)
+  expect(pointBack([camp, camp], 400)).toEqual(camp)
 })
