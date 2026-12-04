@@ -159,6 +159,48 @@ export type HQSummary = {
   tasks_due: number
 }
 
+export type EscapeStatus = 'play' | 'won' | 'failed' | 'abandoned'
+export type EscapeModule = { name: string; icon: string; status: 'restored' | 'current' | 'corrupted' }
+export type EscapeRecord = { score: number; stars: number }
+export type EscapeLesson = { name: string; icon: string; reached: boolean; text: string | null }
+export type EscapeGame = {
+  id: string
+  status: EscapeStatus
+  solved: number
+  total: number
+  left_s: number
+  total_s: number
+  hint_cost_s: number
+  error_cost_s: number
+  hints: number
+  errors: number
+  modules: EscapeModule[]
+  stage_name: string | null
+  objective: string | null
+  command: string | null
+  file: string | null
+  files: { name: string; unlocked: boolean }[]
+  ending: { score: number; stars: number; new_record: boolean; lessons: EscapeLesson[] } | null
+  record: EscapeRecord | null
+}
+export type EscapeOutcome =
+  | 'solved'
+  | 'wrong'
+  | 'unknown_command'
+  | 'wrong_command'
+  | 'needs_command'
+  | 'locked'
+  | 'already_solved'
+  | 'not_playing'
+export type EscapeAnswer = {
+  outcome: EscapeOutcome
+  message: string
+  penalty_s: number
+  learn: string | null
+  game: EscapeGame
+}
+export type EscapeHint = { hint: string; penalty_s: number; game: EscapeGame }
+
 export type LogEntry = {
   id: number
   time: string
@@ -273,6 +315,17 @@ export const api = {
   ackSos: (id: string) => post<Sos>(`/api/bodyhealth/sos/${encodeURIComponent(id)}/ack`),
 
   hq: () => req<HQSummary>('/api/hq/summary'),
+  escapeRecord: () => req<EscapeRecord | null>('/api/escape/record'),
+  escapeStart: () => post<EscapeGame>('/api/escape/games'),
+  escapeGame: (id: string) => req<EscapeGame>(`/api/escape/games/${encodeURIComponent(id)}`),
+  escapeFile: (id: string, name: string, source = false) =>
+    req<{ name: string; content: string }>(
+      `/api/escape/games/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}${source ? '?source=true' : ''}`,
+    ),
+  escapeAnswer: (id: string, command: string | null, answer: string) =>
+    post<EscapeAnswer>(`/api/escape/games/${encodeURIComponent(id)}/answer`, { command, answer }),
+  escapeHint: (id: string) => post<EscapeHint>(`/api/escape/games/${encodeURIComponent(id)}/hint`),
+  escapeAbandon: (id: string) => post<EscapeGame>(`/api/escape/games/${encodeURIComponent(id)}/abandon`),
 
   logs: (params: Record<string, string>) => req<LogEntry[]>(`/api/admin/logs?${new URLSearchParams(params)}`),
   logStats: () =>
