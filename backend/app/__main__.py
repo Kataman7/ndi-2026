@@ -26,7 +26,10 @@ def main() -> int:
 
     from app.main import create_app
 
-    uvicorn.run(create_app(), host=host, port=int(port), access_log=False)
+    # Data Detective decisions: set DETECTIVE_DB to a SQLite file on a persistent volume to keep
+    # them across restarts. Unset, they stay in memory (never in a shared, world-writable folder).
+    db = os.environ.get("DETECTIVE_DB") or ":memory:"
+    uvicorn.run(create_app(detective_db=db), host=host, port=int(port), access_log=False)
     return 0
 
 

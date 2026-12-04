@@ -58,6 +58,61 @@ export type SortieCheck = {
   warnings: string[]
 }
 
+// Data Detective (backend/app/detective.py): can the displayed result be trusted?
+export type DetectiveScan = {
+  position: number
+  item_id: string
+  name: string | null
+  weight_kg: number | null
+  flagged: boolean
+  excluded: boolean
+}
+export type DetectiveAnomaly = {
+  rule_id: string
+  rule_version: string
+  type: 'doublon' | 'manquant' | 'incoherent'
+  certainty: 'prouvee' | 'probable'
+  scans: number[]
+  message: string
+  explanation: string
+  fix: string
+}
+export type DetectiveAnalysis = {
+  input: SortieIn
+  scans: DetectiveScan[]
+  anomalies: DetectiveAnomaly[]
+  initial: SortieCheck
+  corrected: SortieCheck
+  corrected_input: SortieIn
+  effect: { weight_delta_kg: number; ready_changed: boolean; warnings_removed: string[] }
+  rules: { id: string; version: string; name: string; limits: string }[]
+}
+export type DetectiveChoice = 'accept' | 'defer'
+export type DetectiveDecision = {
+  id: string
+  case: 'sortie'
+  created_at: string
+  request: { input: SortieIn; choice: DetectiveChoice; reason: string; author: string }
+  rules: { id: string; version: string }[]
+  anomalies: string[]
+  initial: { total_weight_kg: number; ready: boolean }
+  retained: { total_weight_kg: number; ready: boolean }
+  previous: string | null
+  hash: string
+}
+export type DetectiveVerification = { valid: boolean; count: number; broken_at: string | null; reason: string | null }
+export type DetectiveAuditResult = {
+  rule_id: string
+  group: string
+  type: 'doublon' | 'manquant' | 'incoherent'
+  status: 'ok' | 'anomalie'
+  field: string
+  expected: string | null
+  observed: string
+  targets: string[]
+}
+export type DetectiveAudit = { read_at: string; results: DetectiveAuditResult[]; anomalies: number }
+
 export type VigilanceStatus = 'ok' | 'degraded' | 'critical'
 export type VigilanceResult = {
   id: number
@@ -326,6 +381,20 @@ export const api = {
   completeTask: (id: string) => post<Task>('/api/tasks/done', { task_id: id }),
   equipment: () => req<Equipment[]>('/api/equipment'),
   checkSortie: (data: SortieIn) => post<SortieCheck>('/api/sortie/check', data),
+  detectiveAnalyse: (data: SortieIn) => post<DetectiveAnalysis>('/api/detective/sortie/analyse', data),
+  detectiveDecide: (
+    body: { input: SortieIn; choice: DetectiveChoice; reason: string; author: string; displayed_weight_kg: number },
+    pin: string,
+    key: string,
+  ) =>
+    req<{ decision: DetectiveDecision; replayed: boolean }>('/api/detective/sortie/decisions', {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: { 'X-Cockpit-Pin': pin, 'Idempotency-Key': key },
+    }),
+  detectiveDecisions: () => req<DetectiveDecision[]>('/api/detective/decisions'),
+  detectiveVerify: () => req<DetectiveVerification>('/api/detective/decisions/verify'),
+  detectiveAudit: () => req<DetectiveAudit>('/api/detective/audit'),
 
   vigilance: () => req<VigilanceState>('/api/vigilance'),
   submitVigilance: (reaction_ms: number[]) => post<VigilanceResult>('/api/vigilance/tests', { reaction_ms }),

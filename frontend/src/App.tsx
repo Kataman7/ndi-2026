@@ -5,6 +5,7 @@ import { McpProposals } from './components/McpProposals'
 import { Assistant } from './pages/Assistant'
 import { Checklist } from './pages/Checklist'
 import { Cockpit } from './pages/Cockpit'
+import { Detective } from './pages/Detective'
 import { HQ } from './pages/HQ'
 import { Logs } from './pages/Logs'
 import { Incident } from './pages/Incident'
@@ -18,6 +19,7 @@ const ROUTES = {
   home: { label: 'Cockpit', page: Cockpit },
   map: { label: 'Carte', page: MapCockpit },
   checklist: { label: 'Check-list', page: Checklist },
+  detective: { label: 'Détective', page: Detective },
   vigilance: { label: 'Vigilance', page: Vigilance },
   bodyhealth: { label: 'bodyHealth', page: BodyHealth },
   hq: { label: 'QG', page: HQ },

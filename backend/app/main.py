@@ -19,6 +19,7 @@ from app import (
     bodyhealth_care,
     checklist,
     cockpit,
+    detective,
     hq,
     incidents,
     mcp,
@@ -27,6 +28,7 @@ from app import (
     vigilance,
 )
 from app.deps import Clock
+from app.detective_journal import DecisionJournal
 from app.logs import Logger, LogStore
 from app.simulator import Simulator
 
@@ -58,6 +60,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             yield
         finally:
             tasks.cancel_scope.cancel()
+            app.state.detective.close()
 
 
 def create_app(
@@ -66,6 +69,7 @@ def create_app(
     clock: Clock = utc_now,
     sim: Simulator | None = None,
     web_dir: Path = WEB_DIR,
+    detective_db: str = ":memory:",
 ) -> FastAPI:
     app = FastAPI(title="NDI 2026 — assistant de l'explorateur", version="0.1.0", lifespan=lifespan)
     app.state.log = logger or Logger(LogStore())
@@ -77,11 +81,12 @@ def create_app(
     app.state.incidents = incidents.NamibStore()
     app.state.wearable = bodyhealth.WearableStore()
     app.state.care = bodyhealth_care.CareStore()
+    app.state.detective = DecisionJournal(detective_db)
     app.state.started = time.monotonic()
 
     middleware.install(app)
     # One router per workstream. Keep the SPA catch-all route below last.
-    for module in (admin, cockpit, alerts, checklist, vigilance, bodyhealth, hq, incidents, mcp):
+    for module in (admin, cockpit, alerts, checklist, detective, vigilance, bodyhealth, hq, incidents, mcp):
         app.include_router(module.router)
 
     @app.get("/api/health", tags=["meta"])
