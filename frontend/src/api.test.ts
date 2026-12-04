@@ -73,6 +73,20 @@ describe('api client', () => {
     await expect(api.cockpit()).rejects.toThrow(/^HTTP 404$/)
   })
 
+  it('calls BODYGUARD v1 endpoints for weather, custom telemetry and manual reports', async () => {
+    const spy = mockFetch(() => ({ body: {} }))
+    await api.bodyWeather()
+    await api.setCustomTelemetry({ resp_rate_bpm: 28 })
+    await api.submitBodyReport({ symptom: 'Douleur', structure_keys: ['knee_r'], severity: 'warning' })
+    expect(call(spy, 0).url).toBe('/api/v1/weather/current')
+    expect(call(spy, 1)).toEqual({ url: '/api/v1/telemetry/custom', method: 'POST', body: { resp_rate_bpm: 28 } })
+    expect(call(spy, 2)).toEqual({
+      url: '/api/v1/reports',
+      method: 'POST',
+      body: { symptom: 'Douleur', structure_keys: ['knee_r'], severity: 'warning' },
+    })
+  })
+
   it('serialises log filters and fetches stats', async () => {
     const spy = mockFetch((url) => ({ body: url.includes('stats') ? { total: 3, levels: {}, error_components: {} } : [] }))
     await api.logs({ level: 'WARN', component: 'db' })

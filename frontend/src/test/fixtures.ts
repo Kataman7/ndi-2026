@@ -82,9 +82,15 @@ export const bodyHealth: BodyHealth = {
   connected: true,
   missing: [],
   activity: 'marche',
+  activity_score: 71,
+  resp_rate_bpm: 18,
+  resp_rate_status: 'normal',
+  explorer_id: 'EXP-NAMIB',
+  sector: 'Sesriem, désert du Namib',
   lat: -24.70575,
   lon: 15.38862,
   scenario_id: null,
+  custom_active: false,
   metrics: [
     { id: 'heart_rate', label: 'Pouls', value: 125, unit: 'bpm', status: 'warning', zone: 'coeur' },
     { id: 'body_temp', label: 'Température', value: 38.4, unit: '°C', status: 'warning', zone: 'corps' },
@@ -101,7 +107,12 @@ export const bodyHealth: BodyHealth = {
     jambe_g: 'normal',
     jambe_d: 'normal',
   },
+  structures: { heart: 'warning' },
+  systemic_alert: 'warning',
+  systemic_types: ['heat_exhaustion'],
   incidents: [],
+  reports: [],
+  emergency_history: [],
   escalation: { status: 'idle', incident_id: null, remaining_s: null, sos_id: null },
 }
 
@@ -259,14 +270,19 @@ export function serveApi(overrides: Record<string, (init?: RequestInit) => Reply
       case 'GET /api/vigilance':
         return { body: vigilanceEmpty }
       case 'GET /api/bodyhealth':
+      case 'GET /api/v1/health/summary':
         return { body: bodyHealth }
       case 'GET /api/bodyhealth/history':
+      case 'GET /api/v1/health/history':
         return { body: bodyHistory }
       case 'GET /api/bodyhealth/scenarios':
+      case 'GET /api/v1/scenarios':
         return { body: bodyScenarios }
       case 'GET /api/bodyhealth/sos':
+      case 'GET /api/v1/sos':
         return { body: [] }
       case 'GET /api/bodyhealth/weather':
+      case 'GET /api/v1/weather/current':
         return { body: bodyWeather }
       case 'GET /api/hq/summary':
         return { body: hq }
