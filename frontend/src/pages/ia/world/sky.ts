@@ -23,5 +23,5 @@ export const discElevation = (climb: number) => (-1.4 + 10.4 * climb) * RAD
 export const lightElevation = (climb: number) => (7 + 30 * climb) * RAD
 
 export function hexToRgb(hex: string): [number, number, number] {
-  return [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
+  return [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as [number, number, number]
 }

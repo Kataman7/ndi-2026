@@ -189,7 +189,7 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
       onPointerLeave={drop}
     >
       {drawn && <Desert hour={hour} snap={snap} />}
-      <canvas className="world-canvas" ref={canvas} aria-hidden="true" />
+      <canvas className="world-canvas" ref={canvas} role="presentation" />
       {able && (
         <div className="view-switch" role="group" aria-label="Affichage du décor">
           {VIEWS.map((v) => (
