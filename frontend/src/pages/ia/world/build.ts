@@ -11,7 +11,7 @@ const dot = (a: Vec, b: Vec) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 const cross = (a: Vec, b: Vec): Vec => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 const unit = (a: Vec): Vec => mul(a, 1 / (Math.hypot(...a) || 1))
 
-export const rgb = (hex: string): Vec => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Vec
+export const rgb = (hex: string): Vec => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16) / 255) as Vec
 
 // The twelve corners and twenty faces of an icosahedron: the roundest shape that stays faceted.
 const G = (1 + Math.sqrt(5)) / 2
@@ -68,11 +68,12 @@ export class Shape {
 
   // A flat face. When `inside` is given, the face is turned to look away from that point.
   face(points: Vec[], colour: string, inside?: Vec, glow = 0, normals?: Vec[]) {
+    if (points.length < 3) return
     let n = unit(cross(sub(points[1], points[0]), sub(points[2], points[0])))
     let ring = points
     let own = normals
     if (inside) {
-      const centre = mul(points.reduce(add), 1 / points.length)
+      const centre = mul(points.reduce<Vec>((sum, point) => add(sum, point), [0, 0, 0]), 1 / points.length)
       if (dot(n, sub(centre, inside)) < 0) {
         ring = [...points].reverse()
         own = normals && [...normals].reverse()

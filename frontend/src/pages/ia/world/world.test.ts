@@ -143,6 +143,13 @@ describe('the kit that builds the pieces', () => {
     expect(rgb('#ff0080')).toEqual([1, 0, 128 / 255])
   })
 
+  it('skips a face with too few vertices to form a triangle', () => {
+    const s = new Shape()
+    s.face([], '#ffffff')
+    s.face([[0, 0, 0], [1, 0, 0]], '#ffffff', [0, 1, 0])
+    expect(s.count).toBe(0)
+  })
+
   it('turns a face away from the inside of its piece', () => {
     const s = new Shape()
     const square = [[0, 1, 0], [1, 1, 0], [1, 1, 1], [0, 1, 1]] as [number, number, number][]
