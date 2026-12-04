@@ -35,6 +35,7 @@ def test_operator_accept_and_defer_decisions_are_separate_and_final(client, app,
     assert accepted.json()["uncertainty"] == "unconfirmed"
     assert accepted.json()["retained_receipt_ids"] == ["rx-001", "rx-002"]
     assert accepted.json()["draft"]["decision_reason"] == "Duplicate relay"
+    assert app.state.incidents.mission_status(clock())["active_incident_count"] == 1
     public_draft = client.get("/api/incidents/inc-001").json()["draft"]
     assert "decision_reason" not in public_draft
 
@@ -60,6 +61,7 @@ def test_operator_accept_and_defer_decisions_are_separate_and_final(client, app,
     assert deferred.status_code == 200
     assert deferred.json()["displayed_count"] == 2
     assert deferred.json()["draft"]["status"] == "deferred"
+    assert app.state.incidents.mission_status(clock())["active_incident_count"] == 1
     assert clock() is not None
 
 

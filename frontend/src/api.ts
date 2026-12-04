@@ -119,6 +119,7 @@ export type McpEvent = {
   outcome: McpOutcome
   duration_ms: number
   detail: string | null
+  incident_id?: string | null
 }
 export type McpActivity = {
   events: McpEvent[]
@@ -264,7 +265,8 @@ export const api = {
     ),
   fail: (kind: 'error' | 'panic' | 'db') => post<void>(`/api/debug/fail?kind=${kind}`),
 
-  mcpActivity: () => req<McpActivity>('/api/mcp/activity?limit=25'),
+  mcpActivity: (incidentId?: string) =>
+    req<McpActivity>(`/api/mcp/activity?limit=25${incidentId ? `&incident_id=${encodeURIComponent(incidentId)}` : ''}`),
   mcpInfo: () => req<McpInfo>('/api/mcp/info'),
   incident: (id: string) => req<IncidentView>(`/api/incidents/${encodeURIComponent(id)}`),
   decideIncidentReview: (

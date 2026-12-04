@@ -1,27 +1,39 @@
 import { useEffect, useState } from 'react'
-import { api, type IncidentView } from '../api'
+import { api, type IncidentView, type McpActivity } from '../api'
 
-const incidentId = () => location.hash.match(/^#\/incidents\/([^/?#]+)/)?.[1] ?? 'inc-001'
-
-export function Incident() {
+export function Incident({ incidentId, routeError }: { incidentId?: string; routeError?: string }) {
   const [view, setView] = useState<IncidentView | null>(null)
+  const [activity, setActivity] = useState<McpActivity | null>(null)
   const [error, setError] = useState('')
   const [pin, setPin] = useState('')
   const [reason, setReason] = useState('Duplicate transmission of the same observation')
   const [busy, setBusy] = useState(false)
-  const id = decodeURIComponent(incidentId())
+  const [loadedId, setLoadedId] = useState('')
+  const id = incidentId ?? ''
 
   useEffect(() => {
+    if (routeError) return
+    if (!id) return
     let active = true
     const load = async () => {
       try {
         const next = await api.incident(id)
         if (active) {
           setView(next)
+          setLoadedId(id)
           setError('')
         }
+        try {
+          const events = await api.mcpActivity(id)
+          if (active) setActivity(events)
+        } catch {
+          if (active) setActivity(null)
+        }
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : 'Incident could not be loaded')
+        if (active) {
+          const message = err instanceof Error ? err.message : 'Incident could not be loaded'
+          setError(message.includes('HTTP 404') ? 'Incident not found.' : message)
+        }
       }
     }
     void load()
@@ -30,7 +42,7 @@ export function Incident() {
       active = false
       window.clearInterval(timer)
     }
-  }, [id])
+  }, [id, routeError])
 
   const decide = async (decision: 'accept' | 'defer') => {
     if (!view?.draft) return
@@ -55,8 +67,9 @@ export function Incident() {
     }
   }
 
-  if (error && !view) return <section><h1>Incident</h1><p className="error">{error}</p></section>
-  if (!view) return <section><h1>Incident</h1><p className="muted">Loading incident…</p></section>
+  if (routeError) return <section><h1>Incident</h1><p className="error" role="alert">{routeError}</p></section>
+  if (error && (!view || loadedId !== id)) return <section><h1>Incident</h1><p className="error" role="alert">{error}</p></section>
+  if (!view || loadedId !== id) return <section><h1>Incident</h1><p className="muted">Loading incident…</p></section>
 
   const { incident, evidence, draft } = view
   return (
@@ -109,6 +122,17 @@ export function Incident() {
           <a href={draft.deep_link}>Open this incident in the cockpit</a>
         </section>
       ) : <p className="muted">No review draft yet. Ask the assistant to propose a duplicate review.</p>}
+
+      <h2>Assistant activity</h2>
+      <ul className="list feed" aria-live="polite" aria-busy={!activity}>
+        {activity?.events.map((event) => (
+          <li className="card event" key={event.id}>
+            <span><strong>{new Date(event.at).toLocaleTimeString()}</strong> · {event.name} · {event.outcome}</span>
+            {event.detail && <small className="muted">{event.detail}</small>}
+          </li>
+        ))}
+      </ul>
+      {activity && activity.events.length === 0 && <p className="muted">No assistant activity for this incident yet.</p>}
     </section>
   )
 }

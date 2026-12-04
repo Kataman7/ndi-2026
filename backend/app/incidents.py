@@ -93,7 +93,7 @@ class NamibStore:
                 **deepcopy(self._mission),
                 "last_observation_age_seconds": age_seconds,
                 "last_observation_stale": age_seconds > 15 * 60,
-                "active_incident_count": sum(incident["review_status"] != "accepted" for incident in incidents),
+                "active_incident_count": sum(incident["uncertainty"] == "unconfirmed" for incident in incidents),
             }
 
     def list_incidents(self, robot_id: str = "", kind: str = "", limit: int = 5) -> dict[str, Any]:
@@ -161,7 +161,7 @@ class NamibStore:
             key = (incident_id, evidence_revision)
             existing_id = self._draft_by_revision.get(key)
             if existing_id:
-                return {**deepcopy(self._drafts[existing_id]), "already_existed": True}
+                return self._mcp_draft_projection(self._drafts[existing_id], already_existed=True)
 
             receipts = self._receipts[incident_id]
             distinct = self._distinct_count(receipts)
@@ -189,7 +189,25 @@ class NamibStore:
             self._drafts[draft_id] = draft
             self._draft_by_revision[key] = draft_id
             incident["review_status"] = "pending_review"
-            return deepcopy(draft)
+            return self._mcp_draft_projection(draft, already_existed=False)
+
+    @staticmethod
+    def _mcp_draft_projection(draft: dict[str, Any], *, already_existed: bool) -> dict[str, Any]:
+        """Only expose proposal fields to MCP; operator decision reasons stay private."""
+        allowed = (
+            "simulation",
+            "draft_id",
+            "incident_id",
+            "evidence_revision",
+            "reason_code",
+            "status",
+            "created_via",
+            "current_count",
+            "proposed_count",
+            "rationale",
+            "deep_link",
+        )
+        return {**{field: deepcopy(draft[field]) for field in allowed}, "already_existed": already_existed}
 
     def decide_review(
         self,

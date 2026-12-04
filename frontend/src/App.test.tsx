@@ -1,7 +1,8 @@
 import { act, cleanup, render, screen } from '@testing-library/preact'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
-import { serveApi } from './test/fixtures'
+import { incidentView, serveApi } from './test/fixtures'
+import { mockFetch } from './test/fetch'
 
 vi.mock('./namib/MissionMap', () => ({ MissionMap: () => <div aria-label="Interactive expedition map" /> }))
 
@@ -54,5 +55,29 @@ describe('<App />', () => {
       window.dispatchEvent(new HashChangeEvent('hashchange'))
     })
     expect(await screen.findByRole('heading', { level: 1, name: 'Check-list' })).toBeTruthy()
+  })
+
+  it('passes incident IDs, shows malformed links, and handles unknown incidents', async () => {
+    mockFetch((url) => {
+      if (String(url) === '/api/incidents/inc-404') return { status: 404, body: { detail: 'not found' } }
+      if (String(url).startsWith('/api/mcp/activity')) return { body: { events: [], total_calls: 0, refusals: 0, injections_neutralised: 0, by_tool: {}, by_outcome: {}, seal_head: '' } }
+      if (String(url) === '/api/incidents/inc-001') return { body: incidentView }
+      return { status: 404, body: { detail: 'not found' } }
+    })
+    location.hash = '#/incidents/inc-001'
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Incident inc-001' })).toBeTruthy()
+
+    await act(async () => {
+      location.hash = '#/incidents/%E0%A4%A'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('malformed')
+
+    await act(async () => {
+      location.hash = '#/incidents/inc-404'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('not found')
   })
 })

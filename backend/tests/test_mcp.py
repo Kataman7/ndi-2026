@@ -195,6 +195,27 @@ def test_review_draft_rejects_bad_revision_reason_or_missing_fields(client, app,
     assert client.get("/api/incidents/inc-001").json()["draft"] is None
 
 
+@pytest.mark.parametrize("decision", ["accept", "defer"])
+def test_mcp_draft_retry_never_exposes_operator_reason(client, app, decision):
+    import secrets
+
+    from app.mcp_security import McpSecurity
+
+    writer = secrets.token_hex(16)
+    app.state.mcp_security = McpSecurity(operator_token=writer)
+    arguments = {"incident_id": "inc-001", "evidence_revision": 1, "reason_code": "duplicate_observation"}
+    draft = call(client, "create_review_draft", arguments, key=writer)["structuredContent"]
+    private_reason = "operator-only: ranger identity and private context"
+    app.state.incidents.decide_review("inc-001", draft["draft_id"], 1, decision, private_reason, app.state.clock())
+
+    retry = call(client, "create_review_draft", arguments, key=writer)
+    assert retry["structuredContent"]["draft_id"] == draft["draft_id"]
+    assert retry["structuredContent"]["status"] == ("accepted" if decision == "accept" else "deferred")
+    assert retry["structuredContent"]["already_existed"] is True
+    assert "decision_reason" not in retry["structuredContent"]
+    assert private_reason not in retry["content"][-1]["text"]
+
+
 @pytest.mark.parametrize(
     ("method", "params", "code"),
     [

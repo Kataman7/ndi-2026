@@ -61,6 +61,10 @@ def test_accept_is_atomic_and_keeps_uncertainty_and_receipts():
             "retry",
             datetime(2026, 12, 3, 12, 31, tzinfo=UTC),
         )
+    status = store.mission_status(datetime(2026, 12, 3, 12, 31, tzinfo=UTC))
+    assert status["active_incident_count"] == 1
+    assert store.incident_evidence("inc-001")["received_count"] == 2
+    assert store.incident_evidence("inc-001")["uncertainty"] == "unconfirmed"
 
 
 def test_defer_keeps_displayed_count_and_retry_returns_decided_draft():
@@ -80,6 +84,28 @@ def test_defer_keeps_displayed_count_and_retry_returns_decided_draft():
     assert retry["draft_id"] == draft["draft_id"]
     assert retry["status"] == "deferred"
     assert retry["already_existed"] is True
+    assert "decision_reason" not in retry
+    assert store.mission_status(datetime(2026, 12, 3, 12, 31, tzinfo=UTC))["active_incident_count"] == 1
+    assert store.incident_evidence("inc-001")["displayed_count"] == 2
+    assert store.incident_evidence("inc-001")["uncertainty"] == "unconfirmed"
+
+
+def test_accepted_draft_retry_projection_never_contains_operator_reason():
+    store = NamibStore()
+    draft = make_draft(store)
+    store.decide_review(
+        "inc-001",
+        draft["draft_id"],
+        1,
+        "accept",
+        "Private operator note",
+        datetime(2026, 12, 3, 12, 30, tzinfo=UTC),
+    )
+    retry = make_draft(store)
+    assert retry["draft_id"] == draft["draft_id"]
+    assert retry["status"] == "accepted"
+    assert retry["already_existed"] is True
+    assert "decision_reason" not in retry
 
 
 def test_stale_revision_and_unknown_ids_do_not_mutate_store():
