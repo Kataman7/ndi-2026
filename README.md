@@ -31,8 +31,8 @@ Doc interactive de l'API : http://localhost:8080/docs
 
 ## Interface « Portale »
 
-L'app s'ouvre sur l'intro du gabarit Uberdesigner « Portale », reconstruite à l'identique
-(`frontend/src/portale/`, ouvrir le site sans `#/…` ou `#/accueil`) et réécrite pour la mission :
+L'app ouvre le cockpit par défaut. L'intro « Portale » reste disponible via **Accueil**
+(`#/accueil`), avec un accès direct au cockpit même pendant le chargement :
 préchargeur blanc (grand logotype pâle, compteur jusqu'à 100 % calé sur les octets réellement
 téléchargés), la photo du désert grandit depuis le centre, la lumière de la carte de verre
 s'allume en vacillant, puis le titre « Seul dans le Namib / Jamais seul » apparaît mot à mot. Au
@@ -50,7 +50,7 @@ vibration ; une alerte attention sonne une fois, sans bloquer l'écran.
 
 ### Démo jury en 2 minutes : le coup de chaleur
 
-1. **0:00** — ouvrir le site : l'intro compte jusqu'à 100, faire défiler à travers la carte
+1. **0:00** — ouvrir **Accueil** : l'intro compte jusqu'à 100, faire défiler à travers la carte
    de verre jusqu'à « Tout est prêt », cliquer **Entrer dans le cockpit**.
 2. **0:20** — Cockpit : 47 °C l'après-midi, vent, constantes, robots QrX16 (mule) et CH2019
    (garde, détection de serpents), prévisions avec risque de tempête.

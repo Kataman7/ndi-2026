@@ -216,7 +216,7 @@ export function Page({ reduced }: { reduced: boolean }) {
       let leaving = false
       const leave = (e: MouseEvent) => {
         const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href^="#/"]')
-        if (!a || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return
+        if (!a || a.hasAttribute('data-skip-intro') || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return
         e.preventDefault()
         if (leaving) return
         leaving = true
@@ -262,6 +262,7 @@ export function Page({ reduced }: { reduced: boolean }) {
 
   return (
     <div ref={root}>
+      <a href="#/" className={s.skipIntro} data-skip-intro="">Accès direct au cockpit</a>
       <Nav theme={theme} />
       <div>
         <main ref={main} className={s.main}>

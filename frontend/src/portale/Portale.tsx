@@ -9,6 +9,7 @@ export function Portale() {
   const [reduced] = useState(() => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
   return (
     <div className="portale">
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500&display=swap" />
       <Page reduced={reduced} />
       <Cursor />
     </div>
