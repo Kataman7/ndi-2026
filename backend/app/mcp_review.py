@@ -24,10 +24,11 @@ from app.deps import Log, Now
 from app.mcp_actions import ActionConflict, ActionError, get_desk
 from app.mcp_activity import get_activity
 from app.mcp_demo import get_replay
-from app.mcp_security import ANONYMOUS, get_security
+from app.mcp_security import ANONYMOUS, RateLimiter, get_security
 
 PIN_ENV = "NAMIB_COCKPIT_PIN"
 MIN_PIN_LENGTH = 16
+PIN_TRIES = 5  # wrong PINs from one address before a 5-minute lockout
 HUMAN = "humain"
 
 router = APIRouter(prefix="/api/mcp/actions", tags=["mcp"])
@@ -78,6 +79,13 @@ def _pin(request: Request) -> str:
     return state.cockpit_pin
 
 
+def _pin_guard(request: Request) -> RateLimiter:
+    state = request.app.state
+    if not hasattr(state, "pin_guard"):
+        state.pin_guard = RateLimiter(limit=PIN_TRIES, window_s=300.0)
+    return state.pin_guard
+
+
 def _same_site(request: Request) -> bool:
     origin = request.headers.get("origin")
     return not origin or urlsplit(origin).netloc == request.headers.get("host", "")
@@ -93,7 +101,16 @@ def _human_only(request: Request, typed_pin: str | None) -> None:
     matching_key = get_security(request).authenticate(f"Bearer {pin}")
     if matching_key is not None and matching_key.scope != ANONYMOUS:
         raise HTTPException(503, "cockpit approval requires a separate credential")
+    guard, client = _pin_guard(request), request.client.host if request.client else "?"
+    if guard.blocked(client):
+        raise HTTPException(429, "too many wrong PINs: locked out for 5 minutes", headers={"Retry-After": "300"})
     if not hmac.compare_digest((typed_pin or "").encode(), pin.encode()):
+        guard.hit(client)
+        if guard.blocked(client):
+            at = request.app.state.clock()
+            get_activity(request).add(
+                at, "pin", "inconnu", "trop_de_requetes", detail="5 codes PIN faux : blocage 5 min"
+            )
         raise HTTPException(403, "wrong cockpit PIN")
 
 

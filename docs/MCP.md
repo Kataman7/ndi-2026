@@ -81,6 +81,8 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | `list_tasks` | lecteur | protocoles du jour |
 | `hq_summary` | lecteur | synthèse QG Star Command |
 | `get_vigilance` | lecteur | vigilance de l'explorateur : statut, score, test de réaction en retard |
+| `get_mission_status`, `list_incidents`, `get_incident_evidence` | lecteur | mission, incidents des robots, preuves d'un incident (reçus, doublons, compte affiché, règle de calcul) |
+| `propose_duplicate_correction` | opérateur | **propose** de corriger un incident compté en double ; le serveur vérifie le doublon et calcule le compte, une personne valide |
 | `raise_alert` | opérateur | **propose** une alerte : elle attend un clic humain sur le cockpit, rien n'est encore levé |
 | `action_status` | opérateur | suit une proposition : en attente, validée (avec le n° d'alerte), refusée, retirée, expirée |
 | `cancel_action` | opérateur | retire une de ses propositions tant qu'elle attend (jamais la valider) |
@@ -104,6 +106,8 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | Bouclier anti-injection | texte écrit par d'autres (alertes, logs) nettoyé ; phrases qui donnent des ordres à l'IA signalées | `mcp_guard.py` |
 | Journal d'activité scellé | tout se voit, sans secret ; chaque ligne porte le SHA-256 de la précédente, une ligne modifiée ou retirée casse la chaîne (`GET /api/mcp/activity/seal`) | `mcp_activity.py` |
 | Interrupteur « Couper la liaison IA » | en un clic (PIN cockpit), toute demande d'IA reçoit `503` jusqu'à ce qu'une personne rétablisse la liaison | `mcp_security.py`, `mcp_review.py` |
+| Anti force brute | 10 clés fausses bloquent l'adresse 5 min (`429`) ; 5 codes PIN faux bloquent les contrôles du cockpit 5 min | `mcp_security.py`, `mcp_review.py` |
+| Audit « Tester les défenses » | le serveur lance 13 attaques réelles contre ses propres défenses (clé inventée, écriture en lecture seule, injection, journal réécrit…) et affiche ce qui tient | `mcp_selftest.py` |
 | Clés jury temporaires | lecture seule, 30 min, révocables, 10 au maximum ; le serveur ne garde que leur empreinte | `mcp_security.py`, `mcp_review.py` |
 
 Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'explorateur le fait, depuis le cockpit.
@@ -111,6 +115,18 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
 ## 5. Démo pour le jury (90 secondes)
 
 Écran partagé : le site sur `#/ia` à gauche, le client MCP (clé opérateur) à droite.
+
+Pour ouvrir : le haut de la page est une maquette 3D du site de la mission, bâtie sur les coordonnées de la
+carte (camp, dune Elim, canyon de Sesriem, les trois pistes). Faire glisser le soleil (ou le curseur, ou
+« Voir 24 h en 20 s ») : la lumière tourne, les ombres des dunes s'allongent, la nuit allume la lanterne du camp.
+Faire glisser le sol pour tourner la maquette. Chaque demande d'une IA est une lumière qui part du relais et
+court sur la piste : verte, elle entre au camp ; rouge, elle s'arrête au portique qui l'a bloquée. Cliquer
+l'enseigne d'un portique (ou son bouton sous la maquette) : la caméra s'y pose et le journal de bord ne montre
+plus que ce contrôle. « Vu du ciel » montre le même site que la page Carte, nord en haut.
+
+Le plus simple devant le jury : **« Visite guidée des 7 contrôles »**. La caméra passe d'un portique à l'autre et
+une phrase dit ce que chacun vérifie. Les étiquettes de l'explorateur et des robots portent un relevé du cockpit
+(pouls, batterie).
 
 1. **Utile** — lancer la mission `preparer_sortie` (3 h, à pied) : l'IA enchaîne `find_safe_window` et
    `check_sortie` et répond : prêt ou pas, l'heure de départ conseillée, ce qu'il manque dans le sac.
@@ -127,9 +143,27 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
 5. **Contrôle humain** — dans « Contrôle humain », créer une **clé jury** et la donner à un juré : il branche
    sa propre IA (lecture seule, 30 min). Puis **Couper la liaison IA** : une barrière se pose sur la piste et
    toutes les IA reçoivent un refus. Rétablir. Le journal reste « scellé, aucun événement modifié ».
-6. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
+6. **Preuve par l'attaque** — **Tester les défenses** : 13 attaques, 13 repoussées, affichées une à une. Puis
+   demander à l'IA « les deux signalements de CH2019 sont-ils distincts ? » : elle lit les preuves, propose la
+   correction du doublon (2 → 1), on clique **Valider**. Filet de sécurité : **Rejouer la démo**.
+7. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
 
-## 6. Tests
+## 6. La maquette 3D, en bref
+
+| Question | Réponse |
+|---|---|
+| D'où vient le relief ? | D'une formule, évaluée par la carte graphique ; les lieux viennent de `frontend/src/namib/mission.ts`, le fichier de la carte |
+| Des fichiers 3D ? | Aucun : tente, robots, arbres, portiques et montgolfières sont construits en code (`pages/ia/world/pieces.ts`) |
+| Des images, des textures ? | Aucune : ciel, nuages, sable, rayons du soleil et halo sont calculés (`pages/ia/world/glsl.ts`) |
+| Une dépendance ? | Une seule : `ogl` 1.0.11 (WebGL, zéro sous-dépendance, version épinglée), chargée seulement sur `#/ia` : 33 kB gzip |
+| Sans carte graphique ? | La page garde le désert dessiné : pas de WebGL2, rendu logiciel, ou réglage « moins d'animations » |
+| Appareil trop lent ? | La maquette s'allège (sans ombres portées, sans effets d'objectif ni sable soufflé, moins de pixels), puis la page revient au dessin d'elle-même |
+| Au clavier, au lecteur d'écran ? | La maquette est décorative ; tout se fait par les boutons de la piste et le curseur d'heure, sous elle |
+| Comment est-ce testé ? | Géométrie, trajets et caméra sont des fonctions pures ; la scène tourne en test avec un faux contexte graphique |
+
+Le choix « Relief / Vu du ciel / Dessin » est mémorisé dans le navigateur (`localStorage`, rien n'est envoyé).
+
+## 7. Tests
 
 ```bash
 cd backend && .venv/bin/pytest -k mcp      # protocole, clés, origine, débit, schéma, validation humaine, injection
