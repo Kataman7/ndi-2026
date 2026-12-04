@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+from anyio import create_task_group, sleep, to_thread
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, HTMLResponse, Response
 
@@ -15,6 +18,7 @@ from app.logs import Logger, LogStore
 from app.simulator import Simulator
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web" / "dist"
+BODYHEALTH_POLL_SECONDS = 1.0
 
 NOT_BUILT = (
     "<!doctype html><meta charset=utf-8><title>NDI</title>"
@@ -26,6 +30,23 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+async def monitor_bodyhealth(app: FastAPI) -> None:
+    state = app.state
+    while True:
+        await sleep(BODYHEALTH_POLL_SECONDS)
+        await to_thread.run_sync(bodyhealth.build, state, state.clock(), state.log)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async with create_task_group() as tasks:
+        tasks.start_soon(monitor_bodyhealth, app)
+        try:
+            yield
+        finally:
+            tasks.cancel_scope.cancel()
+
+
 def create_app(
     *,
     logger: Logger | None = None,
@@ -33,7 +54,7 @@ def create_app(
     sim: Simulator | None = None,
     web_dir: Path = WEB_DIR,
 ) -> FastAPI:
-    app = FastAPI(title="NDI 2026 — assistant de l'explorateur", version="0.1.0")
+    app = FastAPI(title="NDI 2026 — assistant de l'explorateur", version="0.1.0", lifespan=lifespan)
     app.state.log = logger or Logger(LogStore())
     app.state.clock = clock
     app.state.sim = sim or Simulator()
