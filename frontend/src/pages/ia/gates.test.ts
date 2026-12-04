@@ -55,3 +55,9 @@ describe('line of defense', () => {
     expect(endsAt('ok', 'ia')).toBe(true)
   })
 })
+
+describe('checkpoint contract', () => {
+  it('keeps the ordered checkpoint path immutable', () => {
+    expect(Object.isFrozen(STOPS)).toBe(true)
+  })
+})

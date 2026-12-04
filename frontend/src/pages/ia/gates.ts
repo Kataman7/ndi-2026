@@ -42,7 +42,10 @@ const JOURNEYS: Record<McpOutcome, Journey> = {
 
 export const journey = (outcome: McpOutcome): Journey => JOURNEYS[outcome]
 
-export const stopIndex = (id: StopId) => STOPS.findIndex((s) => s.id === id)
+// The path is fixed: index each checkpoint once instead of scanning it for
+// every event drawn on the trail and every selection in the 3D world.
+const STOP_INDEX = Object.fromEntries(STOPS.map((stop, index) => [stop.id, index])) as Record<StopId, number>
+export const stopIndex = (id: StopId) => STOP_INDEX[id]
 
 // Did a request with this outcome stop at (or get flagged by) this checkpoint? Everything left from « IA ».
 export function endsAt(outcome: McpOutcome, stop: StopId): boolean {
