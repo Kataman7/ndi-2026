@@ -274,3 +274,19 @@
   .namib-actor-label { left: 50px; }
   .namib-map-pin--destination span + span { left: auto; right: 25px; top: 7px; }
 }
+
+.namib-map { z-index: 1; }
+.namib-relief-map:not(.is-ready) { z-index: 0; visibility: visible; pointer-events: none; }
+.namib-relief-map > gmp-map-3d { display: block; width: 100%; height: 100%; }
+.namib-basemaps button:disabled { opacity: .55; }
+.namib-line-sample.is-relief-alternate { background: #a36612; }
+@media (max-width: 700px) {
+  .namib-fleet { top: 61px; }
+}
+
+.namib-relief-tools { top: 144px; }
+.namib-relief-tools button { min-width: 44px; }
+.namib-rotate-right { display: inline-flex; transform: scaleX(-1); }
+@media (max-width: 700px) {
+  .namib-relief-tools { top: 61px; }
+}

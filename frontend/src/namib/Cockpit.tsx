@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, type IncidentView } from '../api'
+import { FieldGuide } from './FieldGuide'
+import type { GuideId } from './fieldGuide'
 import { Icon } from './Icon'
 import { MissionMap } from './MissionMap'
 import { actorPositions, destinations, observation, routes, timing, type ActorId, type Coordinate, type Destination, type RouteId } from './mission'
@@ -50,6 +52,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   const [orders, setOrders] = useState<Partial<Record<RoverId, RoverOrder>>>({})
   const [now, setNow] = useState(Date.now)
   const [checked, setChecked] = useState([false, false, false])
+  const [guide, setGuide] = useState<GuideId | 'index' | null>(null)
   const [view, setView] = useState<'field' | 'base'>('field')
   const [replay, setReplay] = useState(initialReplay)
   const [incidentView, setIncidentView] = useState<IncidentView | null>(null)
@@ -203,7 +206,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
           comparisonTrack={comparisonTrack}
           destinationPin={planned?.position} picker={picker} roverTarget={roverTarget} patrolRadius={radius}
           onDestination={selectMapPoint} destinationError={pickError}
-          onActor={openPanel} onObservation={() => openPanel('incident')} />
+          onActor={openPanel} onObservation={() => openPanel('incident')} onGuide={() => setGuide('index')} />
 
         <div className="namib-fleet" aria-label="Robot fleet">
           {robots.map((robot) => (
@@ -349,9 +352,12 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                       <small>{incidentLoadError ? 'Shared incident evidence could not be loaded.' : 'Loading shared incident evidence…'}</small>
                     )}
                   </div>
+                  <button type="button" className="namib-secondary" onClick={() => setGuide('serpent')} lang="fr">
+                    <Icon name="book" size={18} /> Guide · Serpent aperçu
+                  </button>
                   {incidentView && <details className="namib-receipts">
                     <summary>View source receipts</summary>
-                    {incidentView.evidence.receipts.map((receipt) => (
+                    {incidentView?.evidence.receipts.map((receipt) => (
                       <div key={receipt.id}>{receipt.id} · {receipt.source_observation_id} · {receipt.received_at}</div>
                     ))}
                   </details>}
@@ -440,6 +446,8 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
         </section>
         <div className="namib-live" role="status">{reported ? 'CH2019 reported a possible snake. The sighting is unconfirmed.' : ''}</div>
       </main>
+      {guide && <FieldGuide initialArticle={guide === 'index' ? undefined : guide} position={positions.explorer}
+        onClose={() => setGuide(null)} />}
     </div>
   )
 }

@@ -15,6 +15,15 @@ export function AlertBanner() {
     if (fresh.length > 0 && 'vibrate' in navigator) navigator.vibrate([300, 100, 300])
   }, [alerts])
 
+  async function acknowledge(id: number) {
+    try {
+      await api.ackAlert(id)
+    } catch {
+      /* server unreachable: the alert stays visible, the explorer can retry */
+    }
+    await refresh()
+  }
+
   if (!alerts || alerts.length === 0) return null
   return (
     <section className="alerts" aria-label="Alertes actives" aria-live="assertive">
@@ -24,7 +33,7 @@ export function AlertBanner() {
             <strong>{a.severity === 'critical' ? '⚠ ' : ''}</strong>
             {a.message} <small>({a.source})</small>
           </span>
-          <button className="ghost" onClick={() => api.ackAlert(a.id).then(refresh)} aria-label={`Acquitter : ${a.message}`}>
+          <button className="ghost" onClick={() => void acknowledge(a.id)} aria-label={`Acquitter : ${a.message}`}>
             OK
           </button>
         </div>
