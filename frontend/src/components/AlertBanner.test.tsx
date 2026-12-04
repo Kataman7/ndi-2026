@@ -1,7 +1,14 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { alert, serveApi } from '../test/fixtures'
 import { AlertBanner } from './AlertBanner'
+
+beforeEach(() => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
+})
 
 afterEach(() => {
   cleanup()
@@ -35,6 +42,8 @@ describe('<AlertBanner />', () => {
     })
     render(<AlertBanner />)
     const dialog = await screen.findByRole('alertdialog', { name: 'Coup de chaleur' })
+    expect(dialog.matches('dialog[open]')).toBe(true)
+    expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false)
     expect(within(dialog).getByText('🌡️')).toBeTruthy()
     expect(within(dialog).getByText('Alerte critique · CH2019')).toBeTruthy()
     const ack = within(dialog).getByRole('button', { name: "J'ai compris" })

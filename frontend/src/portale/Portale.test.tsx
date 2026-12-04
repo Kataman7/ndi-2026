@@ -36,6 +36,10 @@ function layout(on: boolean) {
   }
 }
 const introDone = () => waitFor(() => expect(html.hasAttribute('data-locked')).toBe(false), { timeout: 3000 })
+const fontStylesheet = () => document.querySelector<HTMLLinkElement>('link[href^="https://fonts.googleapis.com/css2?family=Geist"]')
+const stubFonts = (loadFont: () => Promise<unknown[]>) => {
+  Object.defineProperty(document, 'fonts', { value: { load: loadFont }, configurable: true })
+}
 
 beforeEach(() => {
   load.urls = ['blob:desert', 'blob:card']
@@ -47,19 +51,67 @@ beforeEach(() => {
       disconnect() {}
     },
   )
-  Object.defineProperty(document, 'fonts', { value: { load: () => Promise.resolve([]) }, configurable: true })
   media({})
   layout(true)
   gsap.globalTimeline.timeScale(40) // the 2.3 s intro in a few frames
 })
 afterEach(() => {
   cleanup()
+  Reflect.deleteProperty(document, 'fonts')
   gsap.globalTimeline.timeScale(1)
   layout(false)
   vi.unstubAllGlobals()
 })
 
 describe('<Portale />', () => {
+  it('waits for both the stylesheet and its fonts before starting the intro', async () => {
+    let releaseFonts!: () => void
+    const pending = new Promise<unknown[]>((resolve) => { releaseFonts = () => resolve([{}]) })
+    const loadFont = vi.fn(() => pending)
+    stubFonts(loadFont)
+    const { unmount } = render(<Portale />)
+    expect(loadFont).not.toHaveBeenCalled()
+    const stylesheet = fontStylesheet()!
+    fireEvent.load(stylesheet)
+    expect(loadFont.mock.calls).toHaveLength(3)
+    expect(html.hasAttribute('data-locked')).toBe(true)
+    releaseFonts()
+    await introDone()
+    expect(fontStylesheet()).toBe(stylesheet)
+    unmount()
+    expect(fontStylesheet()).toBeNull()
+  })
+
+  it('can proceed when the stylesheet fails to load', async () => {
+    const loadFont = vi.fn(async () => [])
+    stubFonts(loadFont)
+    render(<Portale />)
+    fireEvent.error(fontStylesheet()!)
+    await introDone()
+    expect(loadFont).not.toHaveBeenCalled()
+    expect(fontStylesheet()).toBeNull()
+  })
+
+  it('discards the stylesheet if the font downloads stall', async () => {
+    stubFonts(() => new Promise(() => {}))
+    render(<Portale />)
+    fireEvent.load(fontStylesheet()!)
+    expect(screen.getByRole('link', { name: 'Accès direct au cockpit' }).getAttribute('href')).toBe('#/')
+    await introDone()
+    expect(fontStylesheet()).toBeNull()
+  })
+
+  it.each([
+    ['missing', () => Promise.resolve([])],
+    ['unavailable', () => Promise.reject(new Error('Font download failed'))],
+  ])('discards the stylesheet when the font faces are %s', async (_, loadFont) => {
+    stubFonts(loadFont)
+    render(<Portale />)
+    fireEvent.load(fontStylesheet()!)
+    await introDone()
+    expect(fontStylesheet()).toBeNull()
+  })
+
   it('loads, counts, then plays the intro and unlocks the scroll', async () => {
     render(<Portale />)
     expect(html.hasAttribute('data-locked')).toBe(true)
@@ -152,9 +204,12 @@ describe('<Portale />', () => {
   })
 
   it('cleans up during loading too', () => {
+    stubFonts(async () => [])
     const { unmount } = render(<Portale />)
+    expect(fontStylesheet()).toBeTruthy()
     unmount()
     expect(html.hasAttribute('data-locked')).toBe(false)
+    expect(fontStylesheet()).toBeNull()
   })
 
   it('with reduced motion: no counter, no zoom, a cross-fade between the screens', async () => {

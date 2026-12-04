@@ -59,10 +59,17 @@ export function AlertBanner() {
 }
 
 function CriticalScreen({ alert, onAck }: { alert: Alert; onAck: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => { if (element?.open) element.close() }
+  }, [])
   useEffect(() => button.current?.focus(), [alert.id])
   return (
-    <div className="critical" role="alertdialog" aria-modal="true" aria-labelledby="critical-title">
+    <dialog ref={dialog} className="critical" role="alertdialog" aria-modal="true" aria-labelledby="critical-title"
+      onCancel={(event) => event.preventDefault()}>
       <span className="critical-icon" aria-hidden="true">
         {ICON[alert.kind] ?? '⚠️'}
       </span>
@@ -71,6 +78,6 @@ function CriticalScreen({ alert, onAck }: { alert: Alert; onAck: () => void }) {
       <button ref={button} onClick={onAck}>
         J'ai compris
       </button>
-    </div>
+    </dialog>
   )
 }
