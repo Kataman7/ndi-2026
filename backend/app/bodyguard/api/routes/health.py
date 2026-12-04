@@ -145,8 +145,8 @@ def sos_ack(sos_id: str, request: Request) -> Sos:
 
 @router.get("/weather/current")
 def weather_current(request: Request, now: Now, log: Log) -> Weather:
-    """Current conditions and storm/heat alerts (OpenWeatherMap -> Open-Meteo -> simulator fallback)."""
-    result = get_weather_advisory(request.app.state.sim, now(), log)
+    """Namib Desert conditions & alerts (live OpenWeatherMap / Open-Meteo with offline fallback)."""
+    result = get_weather_advisory(request.app.state.sim, now(), log, default_live=True)
     if textmode.is_terminal(request):
         from app.bodyhealth import render_weather
 

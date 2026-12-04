@@ -230,6 +230,27 @@ def test_weather_openweathermap_open_meteo_and_offline_fallback(client, monkeypa
     w_sim = client.get("/api/v1/weather/current").json()
     assert w_sim["source"] == "simulator"
 
+    # Live flag outside pytest & in-memory cache hit
+    weather_service._WEATHER_CACHE.clear()
+    monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    monkeypatch.delenv("OPENWEATHER_API_KEY", raising=False)
+    monkeypatch.setenv("BODYGUARD_LIVE_WEATHER", "1")
+    monkeypatch.setattr(weather_service.urllib.request, "urlopen", fake_urlopen)
+    w_cached_1 = client.get("/api/v1/weather/current").json()
+    monkeypatch.setattr(
+        weather_service.urllib.request,
+        "urlopen",
+        lambda *a, **kw: (_ for _ in ()).throw(OSError("should use cache")),
+    )
+    w_cached_2 = client.get("/api/v1/weather/current").json()
+    assert w_cached_1["source"] == "open-meteo" and w_cached_2["temp_c"] == 34.0
+    assert weather_service._live_flag(True) is True
+    monkeypatch.setenv("BODYGUARD_LIVE_WEATHER", "0")
+    assert weather_service._live_flag(True) is False
+    monkeypatch.delenv("BODYGUARD_LIVE_WEATHER", raising=False)
+    assert weather_service._live_flag(True) is True
+    weather_service._WEATHER_CACHE.clear()
+
     with pytest.raises(ValueError, match="HTTPS"):
         weather_service._fetch_json("http://example.com")
     assert ANATOMY_BY_KEY["shin_muscles_l"]["system"] == "muscles"
