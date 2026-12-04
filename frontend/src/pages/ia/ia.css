@@ -438,6 +438,7 @@
   .world { position: relative; inset: auto; aspect-ratio: 1200 / 520; }
   .world.is-live { aspect-ratio: 4 / 3; }
   .view-switch { top: .5rem; right: .5rem; }
+  .ia-room .view-switch button { min-height: 44px; } /* a finger needs more room than a pointer */
   /* On a phone the model is small: it keeps the names of the places, the trail below keeps the rest. */
   .ia-room button.pin-stop, .pin-explorer, .pin-rover, .pin-scout { display: none; }
   .deck { padding: 1.1rem; }
