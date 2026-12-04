@@ -38,3 +38,9 @@ it('keeps an exact off-track pin when free exploration is enabled', () => {
   expect(plan?.options[0].profile).toBe('off-track')
   expect(plan?.options[0].track.points).toEqual([camp, pin])
 })
+
+it('declines invalid positions and too-short off-track trips', () => {
+  expect(planDestination([NaN, camp[1]], true)).toBeNull()
+  expect(planDestination([85, camp[1]], true)).toBeNull()
+  expect(planDestination(camp, true)).toBeNull()
+})

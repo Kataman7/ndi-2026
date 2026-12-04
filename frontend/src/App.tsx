@@ -10,6 +10,7 @@ import { Logs } from './pages/Logs'
 import { Vigilance } from './pages/Vigilance'
 
 const MapCockpit = lazy(() => import('./namib/Cockpit').then(({ Cockpit }) => ({ default: Cockpit })))
+const BodyHealth = lazy(() => import('./bodyhealth/BodyHealth').then(({ BodyHealth }) => ({ default: BodyHealth })))
 
 // Minimal hash router: no dependency, works with the SPA fallback of the backend.
 const ROUTES = {
@@ -17,6 +18,7 @@ const ROUTES = {
   map: { label: 'Carte', page: MapCockpit },
   checklist: { label: 'Check-list', page: Checklist },
   vigilance: { label: 'Vigilance', page: Vigilance },
+  bodyhealth: { label: 'bodyHealth', page: BodyHealth },
   hq: { label: 'QG', page: HQ },
   ia: { label: 'IA', page: Assistant },
   'admin/logs': { label: 'Logs', page: Logs },
@@ -43,6 +45,14 @@ export default function App() {
     return (
       <Suspense fallback={<main aria-busy="true">Chargement de la carte…</main>}>
         <MapCockpit backToCockpit />
+      </Suspense>
+    )
+  }
+  if (route === 'bodyhealth') {
+    // Full-screen like the map: BodyGuard's dark dashboard brings its own header.
+    return (
+      <Suspense fallback={<main aria-busy="true">Chargement de bodyHealth…</main>}>
+        <BodyHealth />
       </Suspense>
     )
   }

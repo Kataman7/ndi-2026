@@ -37,4 +37,15 @@ describe('<AlertBanner />', () => {
     expect(spy.mock.calls.some(([url, init]) => url === '/api/alerts/1/ack' && init?.method === 'POST')).toBe(true)
     expect(vibrate).toHaveBeenCalledTimes(1)
   })
+
+  it('keeps the alert when acknowledging fails', async () => {
+    serveApi({
+      'GET /api/alerts': () => ({ body: [alert(7)] }),
+      'POST /api/alerts/7/ack': () => ({ status: 503 }),
+    })
+    render(<AlertBanner />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Acquitter : Alerte 7' }))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.getByText('Alerte 7')).toBeTruthy()
+  })
 })

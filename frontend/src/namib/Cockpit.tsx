@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { FieldGuide } from './FieldGuide'
+import type { GuideId } from './fieldGuide'
 import { Icon } from './Icon'
 import { MissionMap } from './MissionMap'
 import { actorPositions, destinations, observation, routes, timing, type ActorId, type Coordinate, type Destination, type RouteId } from './mission'
@@ -49,6 +51,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   const [orders, setOrders] = useState<Partial<Record<RoverId, RoverOrder>>>({})
   const [now, setNow] = useState(Date.now)
   const [checked, setChecked] = useState([false, false, false])
+  const [guide, setGuide] = useState<GuideId | 'index' | null>(null)
   const [view, setView] = useState<'field' | 'base'>('field')
   const [replay, setReplay] = useState(initialReplay)
   const { elapsed, playing, reported, panel } = replay
@@ -183,7 +186,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
           comparisonTrack={comparisonTrack}
           destinationPin={planned?.position} picker={picker} roverTarget={roverTarget} patrolRadius={radius}
           onDestination={selectMapPoint} destinationError={pickError}
-          onActor={openPanel} onObservation={() => openPanel('incident')} />
+          onActor={openPanel} onObservation={() => openPanel('incident')} onGuide={() => setGuide('index')} />
 
         <div className="namib-fleet" aria-label="Robot fleet">
           {robots.map((robot) => (
@@ -317,6 +320,9 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                     <figcaption><Icon name="camera" size={15} /> Simulated camera evidence</figcaption>
                   </figure>
                   <div className="namib-evidence-summary"><strong>2 receipts · 1 observation</strong><small>Both reports share observation ID obs-001.</small></div>
+                  <button type="button" className="namib-secondary" onClick={() => setGuide('serpent')} lang="fr">
+                    <Icon name="book" size={18} /> Guide · Serpent aperçu
+                  </button>
                   <details className="namib-receipts">
                     <summary>View source receipts</summary>
                     {observation.receipts.map((receipt) => <div key={receipt.id}>{receipt.id} · {receipt.observationId} · {receipt.time}</div>)}
@@ -406,6 +412,8 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
         </section>
         <div className="namib-live" role="status">{reported ? 'CH2019 reported a possible snake. The sighting is unconfirmed.' : ''}</div>
       </main>
+      {guide && <FieldGuide initialArticle={guide === 'index' ? undefined : guide} position={positions.explorer}
+        onClose={() => setGuide(null)} />}
     </div>
   )
 }

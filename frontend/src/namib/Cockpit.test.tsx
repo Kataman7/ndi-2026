@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
-import { Map as LeafletMap, latLng } from 'leaflet'
+import { Map as LeafletMap, Marker, latLng } from 'leaflet'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Cockpit } from './Cockpit'
-import { canyon, timing } from './mission'
+import { actorPositions, canyon, timing } from './mission'
 
 vi.hoisted(() => {
   // Leaflet checks for SVG support when its module loads. jsdom implements the
@@ -196,9 +196,94 @@ it('previews, dispatches and stops rover commands independently of the expeditio
   act(() => { vi.advanceTimersByTime(18080) })
   expect(screen.getByText('Point atteint')).toBeTruthy()
   click('Ronde autour de moi')
+  click('Annuler')
+  expect(screen.queryByRole('combobox', { name: 'Rayon de ronde' })).toBeNull()
+  expect(screen.getByText('Point atteint')).toBeTruthy()
+  click('Ronde autour de moi')
   fireEvent.change(screen.getByRole('combobox', { name: 'Rayon de ronde' }), { target: { value: '200' } })
   click('Confirmer l’envoi')
   expect(screen.getByText('En ronde')).toBeTruthy()
   click('Arrêter le robot')
   expect(screen.getByText('À l’arrêt')).toBeTruthy()
+})
+
+it('opens the incident guide, copies a simulation draft and returns to the observation', async () => {
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
+    close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
+  })
+  const writeText = vi.fn().mockRejectedValueOnce(new Error('Clipboard permission denied')).mockResolvedValueOnce(undefined)
+  vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { clipboard: { writeText } }))
+  render(<Cockpit />)
+  prepare()
+  click('Start mission')
+  act(() => { vi.advanceTimersByTime(timing.observation) })
+
+  click('Guide · Serpent aperçu')
+  expect(screen.getByRole('dialog', { name: 'Serpent aperçu' })).toBeTruthy()
+  click('Suivant')
+  expect(screen.getByRole('heading', { name: 'Éviter le passage' })).toBeTruthy()
+  click('Préparer un message pour le QG')
+  expect((screen.getByRole('textbox', { name: 'Brouillon local' }) as HTMLTextAreaElement).value)
+    .toMatch(/Simulation[\s\S]*Position de l’explorateur : -24\./)
+  await act(async () => { click('Copier le message') })
+  expect(screen.getByText(/copier manuellement/)).toBeTruthy()
+  await act(async () => { click('Copier le message') })
+  expect(screen.getByText('Brouillon copié.')).toBeTruthy()
+  expect(writeText).toHaveBeenCalledTimes(2)
+  click('Précédent')
+  expect(screen.getByRole('heading', { name: 'Vérifier le signalement à distance' })).toBeTruthy()
+  click('Toutes les fiches')
+  expect(screen.queryByRole('textbox', { name: 'Brouillon local' })).toBeNull()
+  click('Fermer le guide')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+
+  click('Ouvrir le guide de terrain')
+  click('Petite coupure')
+  expect(screen.getByRole('heading', { name: 'Préparer le matériel' })).toBeTruthy()
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('lets a phone user choose an off-track point and send a rover to the same destination', () => {
+  const scrollIntoView = vi.fn()
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 700px)' }))
+  const setView = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  const map = setView.mock.contexts[0] as LeafletMap
+  const shell = document.getElementById('namib-expedition-map')!
+  shell.scrollIntoView = scrollIntoView
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Exploration libre hors piste' }))
+  click('Choisir sur la carte')
+  expect(scrollIntoView).toHaveBeenCalledWith({ block: 'nearest' })
+  act(() => { map.fire('click', { latlng: latLng(-24.54, 15.85) }) })
+  expect(screen.getByText('Hors piste simulé')).toBeTruthy()
+  expect(screen.getByText('Trajet direct simulé. Terrain et dangers non évalués.')).toBeTruthy()
+  fireEvent.click(screen.getByTitle('QrX16'))
+  click('Même destination')
+  expect(screen.getByText('-24.5400, 15.8500')).toBeTruthy()
+  click('Confirmer l’envoi')
+  expect(screen.getByText('En route')).toBeTruthy()
+})
+
+it('moves the explorer directly to the replay position when reduced motion is enabled', () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }))
+  const view = vi.spyOn(LeafletMap.prototype, 'setView')
+  render(<Cockpit />)
+  const map = view.mock.contexts[0] as LeafletMap
+  const actors: Marker[] = []
+  map.eachLayer((layer) => {
+    if (layer instanceof Marker && layer.options.title === 'Explorer') actors.push(layer)
+  })
+  expect(actors).toHaveLength(1)
+  expect(actors[0].getLatLng().equals(latLng(actorPositions('access-road', 0, false).explorer))).toBe(true)
+
+  act(() => { map.fire('click', { latlng: latLng(canyon) }) })
+  expect(screen.getByRole('heading', { name: 'Sesriem Canyon' })).toBeTruthy()
+  prepare()
+  click('Start mission')
+  act(() => { vi.advanceTimersByTime(timing.tick * 3) })
+  const expected = actorPositions('access-road', timing.tick * 3, false).explorer
+  expect(actors[0].getLatLng().equals(latLng(expected))).toBe(true)
 })
