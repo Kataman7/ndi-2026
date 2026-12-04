@@ -6,10 +6,11 @@ import threading
 from copy import deepcopy
 from datetime import datetime
 from typing import Any, Literal
-from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field
+
+from app.mcp_review import require_human
 
 INCIDENT_ID = "inc-001"
 MISSION_ID = "namib-demo"
@@ -281,29 +282,6 @@ class NamibStore:
 router = APIRouter(prefix="/api/incidents", tags=["incidents"])
 
 
-def _require_operator_pin(request: Request, typed_pin: str | None) -> None:
-    import hmac
-    import os
-
-    configured_pin = getattr(request.app.state, "cockpit_pin", None)
-    if configured_pin is None:
-        configured_pin = os.environ.get("NAMIB_COCKPIT_PIN", "")
-        request.app.state.cockpit_pin = configured_pin
-    if len(configured_pin) < 16:
-        raise HTTPException(503, "review decisions require the configured cockpit PIN")
-    origin = request.headers.get("origin")
-    host = request.headers.get("host", "")
-    if origin and urlsplit(origin).netloc != host:
-        raise HTTPException(403, "request from another site")
-    from app.mcp_security import get_security
-
-    caller = get_security(request).authenticate(f"Bearer {typed_pin or ''}")
-    if caller is not None and caller.scope != "anonyme":
-        raise HTTPException(403, "MCP credentials cannot authorize incident review")
-    if not hmac.compare_digest((typed_pin or "").encode(), configured_pin.encode()):
-        raise HTTPException(403, "wrong cockpit PIN")
-
-
 @router.get("/{incident_id}")
 def incident_view(incident_id: str, request: Request) -> dict[str, Any]:
     try:
@@ -319,7 +297,7 @@ def review_decision(
     request: Request,
     x_cockpit_pin: str | None = Header(default=None),
 ) -> dict[str, Any]:
-    _require_operator_pin(request, x_cockpit_pin)
+    require_human(request, x_cockpit_pin)
     try:
         return request.app.state.incidents.decide_review(
             incident_id,

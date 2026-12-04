@@ -72,6 +72,20 @@ function serveBody(start: State = bodyHealth, log: Sos[] = []) {
 }
 
 describe('<BodyHealth />', () => {
+  it('moves keyboard focus to the dashboard content without changing the route', async () => {
+    serveBody()
+    const previousUrl = location.href
+    history.replaceState(null, '', '#/bodyhealth')
+    try {
+      render(<BodyHealth />)
+      fireEvent.click(await screen.findByRole('link', { name: 'Aller au contenu' }))
+      expect(document.activeElement).toBe(screen.getByRole('main'))
+      expect(location.hash).toBe('#/bodyhealth')
+    } finally {
+      history.replaceState(null, '', previousUrl)
+    }
+  })
+
   it('shows the BodyGuard dashboard: header, vitals, body, all-clear and SOS log', async () => {
     serveBody()
     render(<BodyHealth />)

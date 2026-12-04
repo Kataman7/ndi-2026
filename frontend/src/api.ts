@@ -203,6 +203,8 @@ export type McpActivity = {
   seal_head: string
 }
 export type McpSeal = { intact: boolean; checked: number; head: string; broken_at: number | null }
+export type DefenceCheck = { attack: string; defence: string; held: boolean }
+export type SelfTest = { held: number; total: number; checks: DefenceCheck[] }
 export type JuryKey = { key: string; expires_at: string }
 export type McpActionStatus = 'en_attente' | 'validee' | 'refusee' | 'retiree' | 'expiree'
 export type McpAction = {
@@ -380,6 +382,8 @@ export const api = {
     }),
   createJuryKey: (pin: string) =>
     req<JuryKey>('/api/mcp/control/jury-keys', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
+  selfTest: (pin: string) =>
+    req<SelfTest>('/api/mcp/control/selftest', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
   replayDemo: (pin: string) =>
     req<{ started: boolean }>('/api/mcp/control/demo', { method: 'POST', headers: { 'X-Cockpit-Pin': pin } }),
   revokeJuryKeys: (pin: string) =>

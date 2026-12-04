@@ -74,7 +74,7 @@ def test_review_decision_requires_separate_pin_and_same_origin(client, app):
     app.state.mcp_security = McpSecurity(operator_token=PIN)
     assert (
         client.post("/api/incidents/inc-001/review-decision", json=payload, headers={"X-Cockpit-Pin": PIN}).status_code
-        == 403
+        == 503
     )
 
     app.state.mcp_security = McpSecurity()
@@ -103,3 +103,15 @@ def test_stale_revision_conflicts_without_mutating_the_draft(client, app):
 
 def test_unknown_incident_returns_404(client):
     assert client.get("/api/incidents/inc-999").status_code == 404
+
+
+def test_review_decision_respects_cockpit_pin_lockout(client, app):
+    app.state.cockpit_pin = PIN
+    draft = create_draft(client)
+    path = "/api/incidents/inc-001/review-decision"
+    body = {"draft_id": draft["draft_id"], "evidence_revision": 1, "decision": "accept", "reason": "Duplicate receipt"}
+    for _ in range(5):
+        assert client.post("/api/mcp/control/jury-keys", headers={"X-Cockpit-Pin": "wrong"}).status_code == 403
+
+    assert client.post(path, json=body, headers={"X-Cockpit-Pin": PIN}).status_code == 429
+    assert client.get("/api/incidents/inc-001").json()["decision_status"] == "pending_review"
