@@ -109,7 +109,7 @@ export function cast(seconds: number, walking: boolean) {
 }
 
 const LAMPS = { camp: [0.093, 0.032, 0.014], fire: [0.097, 0.02, -0.103], rover: 0.078, scout: 0.06 }
-const SPRITES = 200 // lights, trails, rings and sparks drawn at once
+const SPRITES = 260 // lights, trails, rings and sparks drawn at once
 const SHARPER = 1.2 // the picture is drawn a little larger than the screen, then brought down: smoother edges
 const SOFT_PX = 3 // how much the miniature lens softens what is far from its subject
 // The eye arrives from the sky and comes down to its place.
@@ -393,9 +393,10 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
       if (age < 0) return
       const { part, fade, flash } = flight(one.request, age)
       const tint = rgb(TONES[one.request.tone])
-      for (let k = 0; k < 7; k++) {
-        const behind = part - k * 0.085
-        if (behind >= 0 && (k === 0 || flash === 0)) sprite(over(behind, 0.04), tint, 0.03 * (1 - k / 8), fade * (1 - k / 7) ** 1.6)
+      // The light itself, and behind it a trail that thins out like the tail of a comet.
+      for (let k = 0; k < 10; k++) {
+        const behind = part - k * 0.05
+        if (behind >= 0 && (k === 0 || flash === 0)) sprite(over(behind, 0.04), tint, 0.024 * (1 - k / 11), fade * (1 - k / 10) ** 1.4)
       }
       const end = one.request.cut ? 0 : one.request.end
       if (flash > 0) {
@@ -514,14 +515,18 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
       u.uHeight.value = height * renderer.dpr
       return renderer.render({ scene, camera })
     }
-    const subject = focused === null ? pins.camp : pins[`stop-${STOPS[focused].id}`]
+    // The lens is sharp where the action is: the camp at home, the track under the gate up close.
+    const [sx, sz] = focused === null ? SPOTS.tent : GATES[focused]
+    probe.set(sx, heightAt(sx, sz) + 0.04, sz)
+    camera.project(probe)
+    const subject = probe.y * 0.5 + 0.5
     const sun = pins.sun
     const off = Math.max(Math.abs(sun.x / width - 0.5), Math.abs(sun.y / height - 0.5)) * 2
     probe.set(eye.x + (pose.target[0] - eye.x) * 30, 0, eye.z + (pose.target[2] - eye.z) * 30)
     camera.project(probe)
     u.uHorizon.value = probe.y * 0.5 + 0.5
-    u.uFocus.value += (1 - (subject.y + 30) / height - u.uFocus.value) * 0.2
-    u.uBlur.value = SOFT_PX * renderer.dpr * SHARPER * (1 - pose.clear)
+    u.uFocus.value += (subject - u.uFocus.value) * 0.2
+    u.uBlur.value = SOFT_PX * renderer.dpr * SHARPER * (1 - pose.clear) * (focused === null ? 1 : 0.6)
     u.uHeat.value = climb * (1 - look.night) * (body === 'soleil' ? 1 : 0) * (1 - pose.clear)
     u.uSunAt.value = [sun.x / width, 1 - sun.y / height]
     u.uRays.value = (body === 'soleil' ? 1 : 0.4) * Math.min(1, Math.max(0, (1.9 - off) / 0.7)) * (1 - pose.clear)
