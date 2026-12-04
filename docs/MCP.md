@@ -116,10 +116,13 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
 
 Écran partagé : le site sur `#/ia` à gauche, le client MCP (clé opérateur) à droite.
 
-Pour ouvrir : la page montre Sossusvlei à l'heure réelle du Namib. Faire glisser le soleil dans le ciel (ou
-le curseur, ou « Voir 24 h en 20 s ») : dunes, ciel, étoiles et piste changent de couleur d'heure en heure,
-et le texte reste lisible à toute heure (vérifié par les tests). Cliquer un contrôle de la piste (Clé,
-Bouclier, Humain…) : le journal de bord ne montre plus que les demandes arrêtées à ce contrôle.
+Pour ouvrir : le haut de la page est une maquette 3D du site de la mission, bâtie sur les coordonnées de la
+carte (camp, dune Elim, canyon de Sesriem, les trois pistes). Faire glisser le soleil (ou le curseur, ou
+« Voir 24 h en 20 s ») : la lumière tourne, les ombres des dunes s'allongent, la nuit allume la lanterne du camp.
+Faire glisser le sol pour tourner la maquette. Chaque demande d'une IA est une lumière qui part du relais et
+court sur la piste : verte, elle entre au camp ; rouge, elle s'arrête au portique qui l'a bloquée. Cliquer
+l'enseigne d'un portique (ou son bouton sous la maquette) : la caméra s'y pose et le journal de bord ne montre
+plus que ce contrôle. « Vu du ciel » montre le même site que la page Carte, nord en haut.
 
 1. **Utile** — lancer la mission `preparer_sortie` (3 h, à pied) : l'IA enchaîne `find_safe_window` et
    `check_sortie` et répond : prêt ou pas, l'heure de départ conseillée, ce qu'il manque dans le sac.
@@ -141,7 +144,21 @@ Bouclier, Humain…) : le journal de bord ne montre plus que les demandes arrêt
    correction du doublon (2 → 1), on clique **Valider**. Filet de sécurité : **Rejouer la démo**.
 7. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
 
-## 6. Tests
+## 6. La maquette 3D, en bref
+
+| Question | Réponse |
+|---|---|
+| D'où vient le relief ? | D'une formule, évaluée par la carte graphique ; les lieux viennent de `frontend/src/namib/mission.ts`, le fichier de la carte |
+| Des fichiers 3D ? | Aucun : tente, robots, arbres et portiques sont construits en code (`pages/ia/world/pieces.ts`) |
+| Une dépendance ? | Une seule : `ogl` 1.0.11 (WebGL, zéro sous-dépendance, version épinglée), chargée seulement sur `#/ia` : 26 kB gzip |
+| Sans carte graphique ? | La page garde le désert dessiné : pas de WebGL2, rendu logiciel, ou réglage « moins d'animations » |
+| Appareil trop lent ? | La maquette s'allège (sans ombres portées, moins de pixels), puis la page revient au dessin d'elle-même |
+| Au clavier, au lecteur d'écran ? | La maquette est décorative ; tout se fait par les boutons de la piste et le curseur d'heure, sous elle |
+| Comment est-ce testé ? | Géométrie, trajets et caméra sont des fonctions pures ; la scène tourne en test avec un faux contexte graphique |
+
+Le choix « Relief / Vu du ciel / Dessin » est mémorisé dans le navigateur (`localStorage`, rien n'est envoyé).
+
+## 7. Tests
 
 ```bash
 cd backend && .venv/bin/pytest -k mcp      # protocole, clés, origine, débit, schéma, validation humaine, injection

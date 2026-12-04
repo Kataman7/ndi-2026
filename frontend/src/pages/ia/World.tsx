@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import type { McpEvent, Snapshot } from '../../api'
 import { Desert } from './Desert'
 import { stopIndex, STOPS, type StopId } from './gates'
@@ -54,7 +54,7 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
   const stage = useRef<Stage | null>(null)
   const held = useRef<{ x: number; y: number } | null>(null)
   const seen = useRef<number | null>(null)
-  const able = useMemo(canModel, [])
+  const [able] = useState(canModel)
   const asked = useRef(keptView() === 'relief' || keptView() === 'ciel') // the person chose the model themselves
   const [view, setView] = useState<View>(() => (able ? (keptView() ?? 'relief') : 'dessin'))
   const [live, setLive] = useState(false)
