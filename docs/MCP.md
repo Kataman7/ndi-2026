@@ -138,21 +138,23 @@ Choix délibéré : **aucun outil ne permet d'acquitter une alerte**. Seul l'exp
 
 Écran partagé : le site sur `#/ia` à gauche, le client MCP (clé opérateur) à droite.
 
-Pour ouvrir : le haut de la page est une maquette 3D du site de la mission, bâtie sur les coordonnées de la
+Pour ouvrir : le haut de la page est un paysage 3D du site de la mission, bâti sur les coordonnées de la
 carte (camp, dune Elim, canyon de Sesriem, les trois pistes). Faire glisser le soleil (ou le curseur, ou
-« Voir 24 h en 20 s ») : la lumière tourne, les ombres des dunes s'allongent, la nuit allume la lanterne du camp.
-Faire glisser le sol pour tourner la maquette. Chaque demande d'une IA est une lumière qui part du relais et
-court sur la piste : verte, elle entre au camp ; rouge, elle s'arrête au portique qui l'a bloquée. Cliquer
-l'enseigne d'un portique (ou son bouton sous la maquette) : la caméra s'y pose et le journal de bord ne montre
-plus que ce contrôle. « Vu du ciel » montre le même site que la page Carte, nord en haut.
+« Voir 24 h en 20 s ») : la lumière tourne, les ombres des dunes s'allongent, la nuit allume le camp.
+Faire glisser le sol pour tourner le paysage. « Vu du ciel » montre le même site que la page Carte, nord en haut.
 
-La maquette suit l'état de la sécurité : une proposition qui attend dresse une colonne de lumière ambre au
-portique Humain ; **Couper la liaison IA** fait passer l'image en alerte rouge et abaisse la barrière ;
-**Tester les défenses** et **Rejouer la démo** ramènent la page à la maquette, où les attaques se voient.
-« Plein écran » remplit l'écran d'un projecteur.
+Juste sous le paysage, la **piste des 7 contrôles** : une ligne en pointillés, et pour chaque contrôle son
+nom et son compteur (« 3 bloquées »). Chaque demande d'une IA est un point qui part de « IA » et court sur la
+ligne : bleu, il arrive au cockpit ; rouge, il s'arrête au contrôle qui l'a bloqué. Cliquer un contrôle : le
+journal de bord ne montre plus que lui.
 
-Le plus simple devant le jury : **« Visite guidée des 7 contrôles »**. La caméra passe d'un portique à l'autre et
-une phrase dit ce que chacun vérifie. Les étiquettes de l'explorateur et des robots portent un relevé du cockpit
+La page suit l'état de la sécurité : une proposition qui attend fait battre le contrôle « Humain », avec son
+nombre ; **Couper la liaison IA** pose une barrière sur la piste et fait passer le paysage en alerte rouge ;
+**Tester les défenses** et **Rejouer la démo** ramènent la page en haut, où les attaques se voient sur la piste.
+« Plein écran » remplit l'écran d'un projecteur avec le paysage et la piste.
+
+Le plus simple devant le jury : **« Visite guidée des 7 contrôles »**. La piste s'arrête sur chaque contrôle et
+une phrase dit ce qu'il vérifie. Les étiquettes de l'explorateur et des robots portent un relevé du cockpit
 (pouls, batterie).
 
 1. **Utile** — lancer la mission `preparer_sortie` (3 h, à pied) : l'IA enchaîne `find_safe_window` et
@@ -175,18 +177,19 @@ une phrase dit ce que chacun vérifie. Les étiquettes de l'explorateur et des r
    correction du doublon (2 → 1), on clique **Valider**. Filet de sécurité : **Rejouer la démo**.
 7. **Bonus curl** — `curl https://<hôte>/api/mcp/activity` : le même flux en 80 colonnes dans le terminal.
 
-## 6. La maquette 3D, en bref
+## 6. Le paysage 3D, en bref
 
 | Question | Réponse |
 |---|---|
 | D'où vient le relief ? | D'une formule, évaluée par la carte graphique ; les lieux viennent de `frontend/src/namib/mission.ts`, le fichier de la carte |
-| Des fichiers 3D ? | Aucun : tente, robots, arbres, portiques et montgolfières sont construits en code (`pages/ia/world/pieces.ts`) |
+| Des fichiers 3D ? | Aucun : les abris du camp, les mâts et les repères lumineux de l'explorateur et des robots sont construits en code (`pages/ia/world/pieces.ts`) |
 | Des images, des textures ? | Aucune : ciel, nuages, sable, rayons du soleil et halo sont calculés (`pages/ia/world/glsl.ts`) |
 | Une dépendance ? | Une seule : `ogl` 1.0.11 (WebGL, zéro sous-dépendance, version épinglée), chargée seulement sur `#/ia` : 33 kB gzip |
 | Sans carte graphique ? | La page garde le désert dessiné : pas de WebGL2, rendu logiciel, ou réglage « moins d'animations » |
-| Appareil trop lent ? | La maquette s'allège (sans ombres portées, sans effets d'objectif ni sable soufflé, moins de pixels), puis la page revient au dessin d'elle-même |
-| Au clavier, au lecteur d'écran ? | La maquette est décorative ; tout se fait par les boutons de la piste et le curseur d'heure, sous elle |
-| Comment est-ce testé ? | Géométrie, trajets et caméra sont des fonctions pures ; la scène tourne en test avec un faux contexte graphique |
+| Appareil trop lent ? | Le paysage s'allège (sans ombres portées, sans effets d'objectif ni sable soufflé, moins de pixels), puis la page revient au dessin d'elle-même |
+| Au clavier, au lecteur d'écran ? | Le paysage est décoratif ; tout se fait par les boutons de la piste et le curseur d'heure |
+| Comment est-ce testé ? | Géométrie, trajets et caméra sont des fonctions pures ; la scène tourne en test avec un faux contexte graphique ; la piste a ses propres tests |
+| Et le style ? | Celui du reste du site : page blanche, encre, verre dépoli, bleu acier, police Geist |
 
 Le choix « Relief / Vu du ciel / Dessin » est mémorisé dans le navigateur (`localStorage`, rien n'est envoyé).
 
