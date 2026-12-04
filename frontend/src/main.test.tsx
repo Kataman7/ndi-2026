@@ -21,7 +21,7 @@ it('boots the mission cockpit in the real application root', async () => {
   parent.id = 'root'
   document.body.append(parent)
   const previousHash = location.hash
-  location.hash = ''
+  location.hash = '#/'
   serveApi()
 
   try {

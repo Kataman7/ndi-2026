@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { alert, serveApi } from '../test/fixtures'
 import { AlertBanner } from './AlertBanner'
@@ -8,6 +8,13 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+function stubVibrate() {
+  const vibrate = vi.fn()
+  Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
+  return vibrate
+}
+const banner = () => within(screen.getByRole('region', { name: 'Alertes actives' }))
+
 describe('<AlertBanner />', () => {
   it('renders nothing without alerts', async () => {
     const spy = serveApi()
@@ -16,10 +23,9 @@ describe('<AlertBanner />', () => {
     expect(container.innerHTML).toBe('')
   })
 
-  it('shows active alerts, vibrates once per new critical alert, and acknowledges', async () => {
-    const vibrate = vi.fn()
-    Object.defineProperty(navigator, 'vibrate', { value: vibrate, configurable: true })
-    let active = [alert(1), alert(2, { severity: 'warning', message: 'Batterie QrX16' })]
+  it('takes the whole screen for a critical alert, rings once, and is acknowledged in one tap', async () => {
+    const vibrate = stubVibrate()
+    let active = [alert(1, { kind: 'heat_stroke', message: 'Coup de chaleur' }), alert(2, { severity: 'warning', message: 'Batterie QrX16' })]
     const spy = serveApi({
       'GET /api/alerts': () => ({ body: active }),
       'POST /api/alerts/1/ack': () => {
@@ -28,14 +34,44 @@ describe('<AlertBanner />', () => {
       },
     })
     render(<AlertBanner />)
-    expect(await screen.findByText('Alerte 1')).toBeTruthy()
-    expect(screen.getAllByRole('alert')[1].className).toContain('alert-warning')
+    const dialog = await screen.findByRole('alertdialog', { name: 'Coup de chaleur' })
+    expect(within(dialog).getByText('🌡️')).toBeTruthy()
+    expect(within(dialog).getByText('Alerte critique · CH2019')).toBeTruthy()
+    const ack = within(dialog).getByRole('button', { name: "J'ai compris" })
+    await waitFor(() => expect(document.activeElement).toBe(ack))
+    expect(banner().getAllByRole('alert')[1].className).toContain('alert-warning')
     await waitFor(() => expect(vibrate).toHaveBeenCalledTimes(1))
+    expect(vibrate).toHaveBeenCalledWith([300, 100, 300, 100, 300])
 
-    fireEvent.click(screen.getByRole('button', { name: 'Acquitter : Alerte 1' }))
-    await waitFor(() => expect(screen.queryByText('Alerte 1')).toBeNull())
+    fireEvent.click(ack)
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
     expect(spy.mock.calls.some(([url, init]) => url === '/api/alerts/1/ack' && init?.method === 'POST')).toBe(true)
-    expect(vibrate).toHaveBeenCalledTimes(1)
+    expect(banner().getByText('Batterie QrX16')).toBeTruthy()
+    expect(vibrate).toHaveBeenCalledTimes(1) // nothing new: no second ring
+  })
+
+  it('rings softly for a warning, without taking the screen', async () => {
+    const vibrate = stubVibrate()
+    serveApi({ 'GET /api/alerts': () => ({ body: [alert(3, { severity: 'warning', kind: 'robot_battery' })] }) })
+    render(<AlertBanner />)
+    expect(await screen.findByText('Alerte 3')).toBeTruthy()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await waitFor(() => expect(vibrate).toHaveBeenCalledWith([200]))
+  })
+
+  it('acknowledges from the banner too, with a generic icon for other kinds', async () => {
+    let active = [alert(4, { kind: 'manual' })]
+    serveApi({
+      'GET /api/alerts': () => ({ body: active }),
+      'POST /api/alerts/4/ack': () => {
+        active = []
+        return { body: alert(4) }
+      },
+    })
+    render(<AlertBanner />)
+    expect(within(await screen.findByRole('alertdialog')).getByText('⚠️')).toBeTruthy()
+    fireEvent.click(banner().getByRole('button', { name: 'Acquitter : Alerte 4' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Alertes actives' })).toBeNull())
   })
 
   it('keeps the alert when acknowledging fails', async () => {
@@ -46,6 +82,7 @@ describe('<AlertBanner />', () => {
     render(<AlertBanner />)
     fireEvent.click(await screen.findByRole('button', { name: 'Acquitter : Alerte 7' }))
     await new Promise((r) => setTimeout(r, 50))
-    expect(screen.getByText('Alerte 7')).toBeTruthy()
+    expect(banner().getByText('Alerte 7')).toBeTruthy()
+    expect(screen.getByRole('alertdialog', { name: 'Alerte 7' })).toBeTruthy()
   })
 })
