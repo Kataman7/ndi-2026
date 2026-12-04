@@ -48,6 +48,8 @@ describe('<AlertBanner />', () => {
     })
     render(<AlertBanner />)
     const dialog = await screen.findByRole('alertdialog', { name: 'Coup de chaleur' })
+    expect(dialog.matches('dialog[open]')).toBe(true)
+    expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false)
     expect(within(dialog).getByText('🌡️')).toBeTruthy()
     expect(within(dialog).getByText('Alerte critique · CH2019')).toBeTruthy()
     const ack = within(dialog).getByRole('button', { name: "J'ai compris" })

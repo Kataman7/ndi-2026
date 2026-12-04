@@ -16,6 +16,7 @@ gsap.registerPlugin(ScrollTrigger)
 
 const PHOTOS = [`${ASSET}/desert.webp`, `${ASSET}/bank-card.webp`]
 const FONT_WEIGHTS = ['300', '400', '500']
+const FONT_TIMEOUT_MS = 1500
 const LOAD_SHARE = 90 // the counter never shows 100 before everything is ready
 const FOLLOW_S = 0.4
 const SCROLL_SCREENS = 1.5
@@ -32,6 +33,36 @@ const TILT_X = 6
 const READY_PARTS = '[data-ready]:not([data-ready="screen"]):not([data-ready="float"]):not([data-ready="img"])'
 
 type Theme = 'light' | 'dark'
+
+function loadIntroFonts(signal: AbortSignal): Promise<void> {
+  const fonts = document.fonts
+  if (!fonts) return Promise.resolve()
+
+  return new Promise((resolve) => {
+    const stylesheet = document.createElement('link')
+    stylesheet.rel = 'stylesheet'
+    stylesheet.href = 'https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500&display=swap'
+
+    const finish = () => {
+      window.clearTimeout(timer)
+      resolve()
+    }
+    const useFallback = () => {
+      stylesheet.remove()
+      finish()
+    }
+    const timer = window.setTimeout(useFallback, FONT_TIMEOUT_MS)
+
+    // The font faces are only available to the loader once the stylesheet is ready.
+    stylesheet.addEventListener('load', () => {
+      void Promise.all(FONT_WEIGHTS.map((weight) => fonts.load(`${weight} 1em "Geist"`)))
+        .then((faces) => (faces.every((weight) => weight.length > 0) ? finish() : useFallback()), useFallback)
+    }, { once: true, signal })
+    stylesheet.addEventListener('error', useFallback, { once: true, signal })
+    signal.addEventListener('abort', useFallback, { once: true })
+    document.head.append(stylesheet)
+  })
+}
 
 // Owns loading, the intro timeline and the scroll transition; Portal draws from `state`.
 export function Page({ reduced }: { reduced: boolean }) {
@@ -58,7 +89,7 @@ export function Page({ reduced }: { reduced: boolean }) {
     let alive = true
     let shown = 0
     const follow = gsap.quickTo(count, 'v', { duration: FOLLOW_S, ease: 'power1.out', onUpdate: showCount })
-    const fonts = Promise.all(FONT_WEIGHTS.map((w) => document.fonts?.load(`${w} 1em "Geist"`))).catch(() => [])
+    const fonts = loadIntroFonts(ctrl.signal)
     const images = loadImages(
       PHOTOS,
       (f) => {
@@ -216,7 +247,7 @@ export function Page({ reduced }: { reduced: boolean }) {
       let leaving = false
       const leave = (e: MouseEvent) => {
         const a = (e.target as Element | null)?.closest?.<HTMLAnchorElement>('a[href^="#/"]')
-        if (!a || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return
+        if (!a || a.hasAttribute('data-skip-intro') || e.defaultPrevented || e.button > 0 || e.metaKey || e.ctrlKey || e.shiftKey) return
         e.preventDefault()
         if (leaving) return
         leaving = true
@@ -262,6 +293,7 @@ export function Page({ reduced }: { reduced: boolean }) {
 
   return (
     <div ref={root}>
+      <a href="#/" className={s.skipIntro} data-skip-intro="">Accès direct au cockpit</a>
       <Nav theme={theme} />
       <div>
         <main ref={main} className={s.main}>

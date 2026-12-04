@@ -66,3 +66,9 @@ PR review on `b6c94f1` found that an Escape session can cover the critical missi
 The touched surfaces are the critical alert dialog and its styling. Validate an alert arriving during active play, keyboard priority and acknowledgment, focus restoration, and the existing failed-acknowledgment path. Use a component regression and Chromium in normal and reduced-motion modes, then run the repo checks and update PR #27.
 
 Local validation passed lint, the production frontend build, 360 backend tests, and 302 frontend tests. The frontend suite passed with one worker after timeouts in the parallel run. Real Chromium verified that a critical alert opened in the top layer during gameplay, kept keyboard focus, ignored Escape, accepted acknowledgment, and restored the game input in both normal and reduced-motion modes. The existing PR branch carries the fix for review.
+
+## Integration with the direct cockpit entry
+
+The sync of PR #27 with develop at `3162a1e` preserves direct entry to the cockpit, the optional Portale intro and the modal alert. The alert still restores focus to the command input after acknowledgment. Both the ordinary alert and active-game regressions exercise the modal cancellation guard.
+
+Local checks passed with 360 backend and 307 frontend tests, lint and the production build. Vitest passed with one worker and a 15-second test timeout after failures in the parallel run. The updated commit needs a fresh GitHub check run after publication.
