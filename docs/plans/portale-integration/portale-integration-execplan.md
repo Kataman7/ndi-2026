@@ -23,3 +23,5 @@ The entry regression combines a default route change with hidden navigation and 
 ## Verification
 
 Chromium reproduced both regressions at 390 px before the patch. After the patch it entered the cockpit with remote assets blocked, returned from the stalled optional intro, navigated to the map and bodyHealth, and kept keyboard navigation inside the critical alert until acknowledgement. The production build, lint, backend suite and all 259 frontend tests passed. The preview runs on port 4185.
+
+The PR review also found that the intro could start before its stylesheet registered the font faces. The intro now waits up to 1.5 seconds for the stylesheet and fonts and removes the stylesheet on failure so a late font cannot change the layout. The production build, lint, all 330 backend tests and 264 frontend tests passed. Mobile Chromium exercised font success, a stalled stylesheet and direct cockpit navigation during the wait.
