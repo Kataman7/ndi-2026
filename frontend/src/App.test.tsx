@@ -37,6 +37,7 @@ describe('<App />', () => {
   it.each([
     ['#/checklist', 'Check-list'],
     ['#/vigilance', 'Vigilance'],
+    ['#/bodyhealth', 'bodyHealth'],
     ['#/hq', 'QG Star Command'],
     ['#/ia', 'Liaison IA'],
     ['#/admin/logs', "Journal d'erreurs"],

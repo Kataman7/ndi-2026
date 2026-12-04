@@ -1,39 +1,46 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, type IncidentView, type McpActivity } from '../api'
 
 export function Incident({ incidentId, routeError }: { incidentId?: string; routeError?: string }) {
   const [view, setView] = useState<IncidentView | null>(null)
   const [activity, setActivity] = useState<McpActivity | null>(null)
   const [error, setError] = useState('')
+  const [decisionError, setDecisionError] = useState('')
   const [pin, setPin] = useState('')
   const [reason, setReason] = useState('Duplicate transmission of the same observation')
   const [busy, setBusy] = useState(false)
   const [loadedId, setLoadedId] = useState('')
   const id = incidentId ?? ''
+  const readGeneration = useRef(0)
 
   useEffect(() => {
-    if (routeError) return
-    if (!id) return
+    if (routeError || !id || busy) return
     let active = true
+    let pending = false
+    const generation = readGeneration.current
+    const isCurrent = () => active && generation === readGeneration.current
     const load = async () => {
+      if (pending || !isCurrent()) return
+      pending = true
       try {
         const next = await api.incident(id)
-        if (active) {
-          setView(next)
-          setLoadedId(id)
-          setError('')
-        }
+        if (!isCurrent()) return
+        setView(next)
+        setLoadedId(id)
+        setError('')
         try {
           const events = await api.mcpActivity(id)
-          if (active) setActivity(events)
+          if (isCurrent()) setActivity(events)
         } catch {
-          if (active) setActivity(null)
+          if (isCurrent()) setActivity(null)
         }
       } catch (err) {
-        if (active) {
+        if (isCurrent()) {
           const message = err instanceof Error ? err.message : 'Incident could not be loaded'
           setError(message.includes('HTTP 404') ? 'Incident not found.' : message)
         }
+      } finally {
+        pending = false
       }
     }
     void load()
@@ -42,12 +49,13 @@ export function Incident({ incidentId, routeError }: { incidentId?: string; rout
       active = false
       window.clearInterval(timer)
     }
-  }, [id, routeError])
+  }, [busy, id, routeError])
 
   const decide = async (decision: 'accept' | 'defer') => {
     if (!view?.draft) return
+    readGeneration.current += 1
     setBusy(true)
-    setError('')
+    setDecisionError('')
     try {
       await api.decideIncidentReview(
         id,
@@ -61,7 +69,7 @@ export function Incident({ incidentId, routeError }: { incidentId?: string; rout
       )
       setView(await api.incident(id))
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Review decision failed')
+      setDecisionError(err instanceof Error ? err.message : 'Review decision failed')
     } finally {
       setBusy(false)
     }
@@ -118,10 +126,11 @@ export function Incident({ incidentId, routeError }: { incidentId?: string; rout
               </div>
             </div>
           )}
-          {error && <p className="error" role="alert">{error}</p>}
-          <a href={draft.deep_link}>Open this incident in the cockpit</a>
+          {(decisionError || error) && <p className="error" role="alert">{decisionError || error}</p>}
         </section>
       ) : <p className="muted">No review draft yet. Ask the assistant to propose a duplicate review.</p>}
+
+      <a href="#/map">Return to the expedition map</a>
 
       <h2>Assistant activity</h2>
       <ul className="list feed" aria-live="polite" aria-busy={!activity}>

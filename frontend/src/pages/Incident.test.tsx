@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IncidentView, McpActivity } from '../api'
 import { mockFetch } from '../test/fetch'
@@ -101,7 +101,44 @@ describe('<Incident />', () => {
     fireEvent.change(screen.getByLabelText('Cockpit operator PIN'), { target: { value: 'my-private-pin' } })
     fireEvent.click(screen.getByRole('button', { name: 'Accept correction' }))
     await waitFor(() => expect(fetch.mock.calls.some(([url]) => String(url).includes('/review-decision'))).toBe(true))
-    await waitFor(() => expect(fetch.mock.calls.at(-1)?.[0]).toBe('/api/incidents/inc-001'))
+    await waitFor(() => {
+      const decisionIndex = fetch.mock.calls.findIndex(([url]) => String(url).includes('/review-decision'))
+      expect(fetch.mock.calls.slice(decisionIndex + 1).some(([url]) => url === '/api/incidents/inc-001')).toBe(true)
+    })
+  })
+
+  it('keeps the accepted decision when an earlier poll resolves last', async () => {
+    const accepted: IncidentView = {
+      ...pending,
+      decision_status: 'accepted',
+      evidence: { ...pending.evidence, displayed_count: 1 },
+      draft: { ...pending.draft!, status: 'accepted' },
+    }
+    const respond = (body: unknown) => new Response(JSON.stringify(body))
+    let resolveOldPoll!: (response: Response) => void
+    const oldPoll = new Promise<Response>((resolve) => { resolveOldPoll = resolve })
+    let reads = 0
+    const fetch = vi.fn(async (url: string) => {
+      if (url.includes('/review-decision')) return respond({ displayed_count: 1 })
+      if (url.startsWith('/api/mcp/activity')) return respond(incidentActivity)
+      reads += 1
+      if (reads === 1) return respond(pending)
+      if (reads === 2) return oldPoll
+      return respond(accepted)
+    })
+    vi.stubGlobal('fetch', fetch)
+
+    render(<Incident incidentId="inc-001" />)
+    await screen.findByText('Created via MCP')
+    await waitFor(() => expect(reads).toBe(2), { timeout: 3500 })
+    fireEvent.change(screen.getByLabelText('Cockpit operator PIN'), { target: { value: 'my-private-pin' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Accept correction' }))
+    expect(await screen.findByText('accepted', { exact: true })).toBeTruthy()
+
+    await act(async () => { resolveOldPoll(respond(pending)) })
+    expect(screen.getByText('accepted', { exact: true })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Accept correction' })).toBeNull()
+    expect(screen.getByRole('link', { name: 'Return to the expedition map' }).getAttribute('href')).toBe('#/map')
   })
 
   it('reloads and clears decision state when the incident ID changes', async () => {

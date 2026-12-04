@@ -34,6 +34,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.unstubAllEnvs()
+  vi.clearAllMocks()
 })
 
 it('connects the mission toolbar to relief camera controls and returns to the local map on error', async () => {
@@ -86,6 +87,16 @@ it('keeps Leaflet usable while Google loads and returns to it when Google fails'
   expect(screen.getByRole('region', { name: 'Interactive expedition map' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Simuler les tuiles visibles' }))
   expect(screen.queryByRole('region', { name: 'Interactive expedition map' })).toBeNull()
+
+  const follow = screen.getByRole('button', { name: 'Follow explorer' })
+  fireEvent.click(follow)
+  expect(follow.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: 'Google Satellite' }))
+  expect(screen.queryByText('Loading Google satellite…')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+  expect(camera.zoom).toHaveBeenCalledWith(false)
+  expect(follow.getAttribute('aria-pressed')).toBe('false')
+
   fireEvent.click(screen.getByRole('button', { name: 'Simuler une erreur satellite' }))
   expect(screen.getByRole('alert').textContent).toBe('Google satellite unavailable. Showing the local map.')
   expect(screen.getByRole('region', { name: 'Interactive expedition map' })).toBeTruthy()

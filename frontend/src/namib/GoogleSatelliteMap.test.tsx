@@ -10,6 +10,7 @@ afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 function mockSdk() {
@@ -97,6 +98,7 @@ it('shows trail guides only in track-picking mode and forwards a map tap', async
 })
 
 it('controls the camera and keeps overlays in sync across route and patrol changes', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1200)
   const sdk = mockSdk()
   const props = testProps()
   const controls = createRef<GoogleMapControls>()
@@ -124,6 +126,11 @@ it('controls the camera and keeps overlays in sync across route and patrol chang
   sdk.center.equals.mockReturnValue(true)
   rerender(<GoogleSatelliteMap {...scenario} alternateVisible={false} comparisonTrack={path} ref={controls} />)
   expect(map.setCenter).toHaveBeenCalledOnce()
+  map.getCenter.mockReturnValue(undefined)
+  rerender(<GoogleSatelliteMap {...scenario} ref={controls} />)
+  expect(map.setCenter).toHaveBeenCalledTimes(2)
+  expect(sdk.patrol.setRadius).toHaveBeenLastCalledWith(100)
+  rerender(<GoogleSatelliteMap {...scenario} alternateVisible={false} comparisonTrack={path} ref={controls} />)
   expect(sdk.layers[2].setPath).toHaveBeenLastCalledWith(path.points.map(([lat, lng]) => ({ lat, lng })))
   expect(sdk.patrol.setRadius).toHaveBeenLastCalledWith(100)
   expect(sdk.patrol.setVisible).toHaveBeenLastCalledWith(true)
@@ -143,6 +150,7 @@ it('controls the camera and keeps overlays in sync across route and patrol chang
   expect(props.onManualCamera).toHaveBeenCalledTimes(2)
   controls.current?.frame()
   expect(map.fitBounds).toHaveBeenCalledTimes(3)
+  expect(map.fitBounds).toHaveBeenLastCalledWith(expect.anything(), { left: 350, right: 55, top: 125, bottom: 50 })
 
   unmount()
   expect(sdk.patrol.setMap).toHaveBeenLastCalledWith(null)
@@ -163,4 +171,24 @@ it('signals when map tiles time out or Google reports an authentication failure'
   unmount()
   fireEvent(window, new Event(authFailureEvent))
   expect(props.onUnavailable).toHaveBeenCalledTimes(2)
+})
+
+it('discards a late SDK import when satellite mode is closed during loading', async () => {
+  const { maps } = mockSdk()
+  const sdk = google.maps
+  const importNow = sdk.importLibrary
+  let resume!: () => void
+  const gate = new Promise<void>((resolve) => { resume = resolve })
+  const load = vi.spyOn(sdk, 'importLibrary').mockImplementation(async (name) => {
+    await gate
+    return importNow(name)
+  })
+  const props = testProps()
+  const { unmount } = render(<GoogleSatelliteMap {...props} />)
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+  unmount()
+  await act(async () => { resume(); await gate })
+  expect(maps).toHaveLength(0)
+  expect(props.onReady).not.toHaveBeenCalled()
+  expect(props.onUnavailable).not.toHaveBeenCalled()
 })

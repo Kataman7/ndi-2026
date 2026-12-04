@@ -1,5 +1,11 @@
 import type {
   Alert,
+  BodyHealth,
+  BodyHistoryPoint,
+  BodyScenario,
+  BodyWeather,
+  Incident,
+  Sos,
   Equipment,
   ForecastHour,
   HQSummary,
@@ -70,6 +76,98 @@ export const sortieReady: SortieCheck = {
 }
 
 export const vigilanceEmpty: VigilanceState = { latest: null, baseline_ms: 350, overdue: true, history: [] }
+
+export const bodyHealth: BodyHealth = {
+  time: '2026-12-03T12:00:00Z',
+  risk: 'warning',
+  connected: true,
+  missing: [],
+  activity: 'marche',
+  lat: -24.70575,
+  lon: 15.38862,
+  scenario_id: null,
+  metrics: [
+    { id: 'heart_rate', label: 'Pouls', value: 125, unit: 'bpm', status: 'warning', zone: 'coeur' },
+    { id: 'body_temp', label: 'Température', value: 38.4, unit: '°C', status: 'warning', zone: 'corps' },
+    { id: 'spo2', label: 'SpO2', value: 98, unit: '%', status: 'normal', zone: 'poumons' },
+    { id: 'hydration', label: 'Hydratation', value: 61.6, unit: '%', status: 'normal', zone: 'corps' },
+  ],
+  zones: {
+    tete: 'normal',
+    coeur: 'warning',
+    poumons: 'normal',
+    corps: 'warning',
+    bras_g: 'normal',
+    bras_d: 'normal',
+    jambe_g: 'normal',
+    jambe_d: 'normal',
+  },
+  incidents: [],
+  escalation: { status: 'idle', incident_id: null, remaining_s: null, sos_id: null },
+}
+
+export const incident = (extra: Partial<Incident> = {}): Incident => ({
+  id: 'INC-0001',
+  type: 'snakebite',
+  title: 'Morsure de serpent',
+  description: 'Morsure signalée à la jambe gauche, gonflement et douleur.',
+  severity: 'critical',
+  status: 'active',
+  source: 'scenario',
+  detected_at: '2026-12-03T12:00:00Z',
+  zones: ['jambe_g'],
+  advice: {
+    summary: 'Rester immobile, immobiliser le membre, retirer ce qui serre, évacuer.',
+    steps: ['Rester totalement immobile et calme.', 'Immobiliser le membre.'],
+    do_not: ['JAMAIS inciser la morsure.'],
+    escalate_if: 'gonflement rapide, vertiges.',
+    disclaimer: "Conduite à tenir d'urgence, pas un diagnostic médical.",
+  },
+  ...extra,
+})
+
+export const bodyScenarios: BodyScenario[] = [
+  { id: 'normal_expedition', name: 'Marche normale', description: 'Constantes normales.', risk: 'normal' },
+  { id: 'snakebite', name: 'Morsure de serpent', description: 'Morsure à la jambe gauche.', risk: 'critical' },
+]
+
+export const bodyWeather: BodyWeather = {
+  location: 'Sesriem, désert du Namib',
+  temp_c: 44.6,
+  feels_like_c: 39.1,
+  humidity_pct: 6.5,
+  wind_kmh: 22.4,
+  description: 'Ciel dégagé',
+  storm_approaching: false,
+  heat_rising: true,
+  alerts: [
+    {
+      type: 'heat',
+      severity: 'critical',
+      title: 'Chaleur extrême',
+      detail: 'Actuellement 44.6 °C (ressenti 39.1 °C). Risque élevé de coup de chaleur.',
+    },
+  ],
+}
+
+export const sos = (extra: Partial<Sos> = {}): Sos => ({
+  id: 'SOS-0001',
+  at: '2026-12-03T12:00:20Z',
+  trigger: 'automatique',
+  incident_id: 'INC-0001',
+  incident_title: 'Morsure de serpent',
+  lat: -24.70575,
+  lon: 15.38862,
+  vitals: { heart_rate: 116, body_temp: 36.9, spo2: 96, hydration: 75 },
+  status: 'transmis',
+  acknowledged: false,
+  ...extra,
+})
+
+export const bodyHistory: BodyHistoryPoint[] = [
+  { time: '2026-12-03T11:50:00Z', values: { heart_rate: 120, body_temp: 38.6, spo2: 96, hydration: 62 }, risk: 'critical' },
+  { time: '2026-12-03T12:00:00Z', values: { heart_rate: 125, body_temp: 38.4, spo2: 98, hydration: 61.6 }, risk: 'warning' },
+]
 
 export const hq: HQSummary = {
   time: '2026-12-03T12:00:00Z',
@@ -182,6 +280,16 @@ export function serveApi(overrides: Record<string, (init?: RequestInit) => Reply
         return { body: equipment }
       case 'GET /api/vigilance':
         return { body: vigilanceEmpty }
+      case 'GET /api/bodyhealth':
+        return { body: bodyHealth }
+      case 'GET /api/bodyhealth/history':
+        return { body: bodyHistory }
+      case 'GET /api/bodyhealth/scenarios':
+        return { body: bodyScenarios }
+      case 'GET /api/bodyhealth/sos':
+        return { body: [] }
+      case 'GET /api/bodyhealth/weather':
+        return { body: bodyWeather }
       case 'GET /api/hq/summary':
         return { body: hq }
       case 'GET /api/admin/logs':
