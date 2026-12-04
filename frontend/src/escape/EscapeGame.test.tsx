@@ -97,6 +97,44 @@ describe('<EscapeGame />', () => {
     expect(screen.getAllByText('Module non atteint : rejouez pour le découvrir.')).toHaveLength(4)
   })
 
+  it('reconciles expiry when the page resumes after timer callbacks were suspended', async () => {
+    const { state } = serveEscape()
+    await start()
+    vi.setSystemTime(Date.now() + 310_000)
+    state.game = escapeGame(0, { status: 'failed', left_s: 0 })
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    await flush()
+    expect(screen.getByRole('timer').textContent).toBe('0:00')
+    expect(out()).toContain('TEMPS ÉCOULÉ')
+    await tick(2600)
+    expect(screen.getByText('Le virus a gagné…')).toBeTruthy()
+  })
+
+  it('stops polling and offers a replay when the game is missing', async () => {
+    const game = escapeGame(0, { left_s: 1 })
+    const startGame = vi.fn(() => ({ status: 201, body: game }))
+    const checkResult = vi.fn(() => ({ status: 404 }))
+    serveEscape({
+      'POST /api/escape/games': startGame,
+      [`GET /api/escape/games/${game.id}`]: checkResult,
+    })
+    await start()
+    await tick(1000)
+    await flush()
+    expect(screen.getByRole('alert').textContent).toContain('ne retrouve plus cette partie')
+    const replay = screen.getByRole('button', { name: /REJOUER/ })
+    expect(document.activeElement).toBe(replay)
+    await tick(10_000)
+    expect(checkResult).toHaveBeenCalledTimes(1)
+    fireEvent.click(replay)
+    fireEvent.click(screen.getByRole('button', { name: /PRENDRE LE CONTRÔLE/ }))
+    await flush()
+    expect(startGame).toHaveBeenCalledTimes(2)
+    expect(input().disabled).toBe(false)
+  })
+
   it('retries failed and stalled result requests without restarting the countdown', async () => {
     const game = escapeGame(0, { left_s: 1 })
     let checks = 0
@@ -221,6 +259,21 @@ describe('<EscapeGame />', () => {
     expect(out()).toContain('Liaison perdue')
     await type('')
     expect(input().value).toBe('')
+  })
+
+  it('allows focus navigation in both directions alongside autocomplete', async () => {
+    serveEscape()
+    await start()
+    expect(fireEvent.keyDown(input(), { key: 'Tab' })).toBe(true)
+
+    fireEvent.input(input(), { target: { value: 'obj' } })
+    expect(fireEvent.keyDown(input(), { key: 'Tab', shiftKey: true })).toBe(true)
+    expect(input().value).toBe('obj')
+    expect(fireEvent.keyDown(input(), { key: 'Tab' })).toBe(false)
+    expect(input().value).toBe('objectif ')
+
+    fireEvent.input(input(), { target: { value: 'zzz' } })
+    expect(fireEvent.keyDown(input(), { key: 'Tab' })).toBe(true)
   })
 
   it('has a shell: history, completion, chips, clear and sound', async () => {

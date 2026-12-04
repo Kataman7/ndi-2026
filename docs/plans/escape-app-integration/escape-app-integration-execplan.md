@@ -50,3 +50,11 @@ The review of `1acf859` against `develop` at `7aec0fb` confirmed four required c
 Validate this tree with the repo lint and test targets, a production frontend build, and Chromium with the existing mobile, desktop, and timer-recovery cases. Package only the validated tree in a merge commit on `feat/cyber-escape` with current `develop`, then update PR #27 targeting `develop`. Keep the author's existing commits. This repo uses GitHub PR #27 as the work item. No TeamBoost task applies.
 
 On `7aec0fb`, `make lint`, `make test` (360 backend and 272 frontend tests), and the production build passed. Chromium verified desktop and mobile navigation and recovery after the first status request failed. Vite still reports the lazy Three.js chunk-size warning. Package the update with `merge(escape): sync develop` and `fix(escape): integrate QrX16 challenge into the cockpit`. PR CI and hosted smoke follow on their respective GitHub and release checkpoints.
+
+## Follow-up review on `88b4830`
+
+Resolve three console findings in the existing PR. Use a deadline to account for suspended browser timers, stop polling when the server confirms the game is missing, and let keyboard focus move when autocomplete has no work. Keep the existing server timer, console style and replay flow.
+
+The touched surfaces are the countdown, result request, and keyboard navigation. Validate clock jumps and resume, HTTP 404 with replay and no additional polls, and both Tab directions with and without completion. Run `make lint`, `make test`, and the frontend production build, then verify the updated PR checks. The hosted smoke remains a release checkpoint.
+
+Local follow-up validation passed lint, 360 backend and 275 frontend tests, and the production build on the same develop base. Chromium verified desktop and mobile cockpit navigation, Tab and Shift+Tab focus, resume at expiry, and replay after a single missing-session response. The planned commit is `fix(escape): recover on resume and preserve keyboard navigation` on the existing PR branch.

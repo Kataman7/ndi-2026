@@ -340,15 +340,21 @@ export type IncidentReviewResult = {
   deep_link: string
 }
 
+export class ApiError extends Error {
+  readonly status: number
+
+  constructor(status: number, requestId: string | null) {
+    super(`HTTP ${status}${requestId ? ` (request ${requestId})` : ''}`)
+    this.status = status
+  }
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
     headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...init?.headers },
   })
-  if (!res.ok) {
-    const rid = res.headers.get('X-Request-ID')
-    throw new Error(`HTTP ${res.status}${rid ? ` (request ${rid})` : ''}`)
-  }
+  if (!res.ok) throw new ApiError(res.status, res.headers.get('X-Request-ID'))
   return res.status === 204 ? (undefined as T) : res.json()
 }
 

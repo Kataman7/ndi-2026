@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
-import { api, type EscapeGame as Game, type EscapeRecord } from '../api'
+import { api, ApiError, type EscapeGame as Game, type EscapeRecord } from '../api'
 import { bodyTemp, clock, complete, integrity, objectiveLines, run, threat, type Line, type Outcome } from './console'
 import { RobotView } from './RobotView'
 import type { SceneMode } from './RobotScene'
 import { isMuted, setMuted, sfx } from './sfx'
 
-type Phase = 'intro' | 'boot' | 'play' | 'end'
+type Phase = 'intro' | 'boot' | 'play' | 'end' | 'unavailable'
 type Shown = Line & { id: number }
 type Props = { onClose: () => void; onRecord: (r: EscapeRecord | null) => void }
 
@@ -39,6 +39,7 @@ const shown = (lines: Line[]): Shown[] => lines.map((l) => ({ ...l, id: ++lineId
 export function EscapeGame({ onClose, onRecord }: Props) {
   const [phase, setPhase] = useState<Phase>('intro')
   const [game, setGame] = useState<Game | null>(null)
+  const deadline = useRef(0)
   const leftRef = useRef(300)
   const [left, setLeft] = useState(300)
   const [lines, setLines] = useState<Shown[]>([])
@@ -73,7 +74,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
   }, [lines])
 
   useEffect(() => {
-    if (phase === 'intro') startButton.current?.focus({ preventScroll: true })
+    if (phase === 'intro' || phase === 'unavailable') startButton.current?.focus({ preventScroll: true })
   }, [phase])
 
   /** Every server answer goes through here: the server's game state is the truth. */
@@ -83,6 +84,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
       if (before && (before.id !== next.id || before.status !== 'play')) return
       gameRef.current = next
       setGame(next)
+      deadline.current = Date.now() + next.left_s * 1000
       leftRef.current = next.left_s
       setLeft(next.left_s)
       onRecord(next.record)
@@ -109,16 +111,25 @@ export function EscapeGame({ onClose, onRecord }: Props) {
 
   useEffect(() => {
     if (!playing) return
-    const id = setInterval(() => {
-      if (leftRef.current === 0) return
-      const remaining = --leftRef.current
+    function updateCountdown() {
+      const previous = leftRef.current
+      const remaining = Math.max(0, Math.min(previous, Math.ceil((deadline.current - Date.now()) / 1000)))
+      if (remaining === previous) return
+      leftRef.current = remaining
       setLeft(remaining)
-      if (remaining === 60) {
-        print([{ text: '⚠ L’explorateur est en hyperthermie : 1 minute restante !', cls: 'err' }])
+      if (previous > 60 && remaining > 0 && remaining <= 60) {
+        print([{ text: '⚠ L’explorateur est en hyperthermie : dernière minute !', cls: 'err' }])
         sfx.siren()
       }
-    }, 1000)
-    return () => clearInterval(id)
+    }
+    const id = setInterval(updateCountdown, 1000)
+    document.addEventListener('visibilitychange', updateCountdown)
+    window.addEventListener('pageshow', updateCountdown)
+    return () => {
+      clearInterval(id)
+      document.removeEventListener('visibilitychange', updateCountdown)
+      window.removeEventListener('pageshow', updateCountdown)
+    }
   }, [playing, print])
 
   // At zero, retry the read-only state check until the server can confirm the result.
@@ -137,8 +148,15 @@ export function EscapeGame({ onClose, onRecord }: Props) {
       try {
         const next = await api.escapeGame(current.id, controller.signal)
         if (!stopped && gameRef.current === current) apply(next)
-      } catch {
+      } catch (error) {
         if (stopped || gameRef.current !== current) return
+        if (error instanceof ApiError && error.status === 404) {
+          gameRef.current = null
+          setGame(null)
+          setBusy(false)
+          setPhase('unavailable')
+          return
+        }
         if (!warned) {
           print([{ text: 'Liaison perdue. Nouvelle tentative pour vérifier le résultat…', cls: 'err' }])
           warned = true
@@ -206,9 +224,9 @@ export function EscapeGame({ onClose, onRecord }: Props) {
       print(res.lines)
       react(res)
     } catch (e) {
-      print([{ text: `Liaison perdue : ${(e as Error).message}. Réessayez.`, cls: 'err' }])
+      if (gameRef.current?.id === game.id) print([{ text: `Liaison perdue : ${(e as Error).message}. Réessayez.`, cls: 'err' }])
     } finally {
-      setBusy(false)
+      if (gameRef.current?.id === game.id) setBusy(false)
     }
   }
 
@@ -235,9 +253,10 @@ export function EscapeGame({ onClose, onRecord }: Props) {
       const next = Math.min(history.length, cursor + 1)
       setCursor(next)
       setInput(history[next] ?? '')
-    } else if (e.key === 'Tab' && game) {
-      e.preventDefault()
+    } else if (e.key === 'Tab' && !e.shiftKey && game) {
       const c = complete(input, game)
+      if (c.value === input && c.options.length === 0) return
+      e.preventDefault()
       setInput(c.value)
       if (c.options.length) print([{ text: input, cls: 'cmd' }, { text: c.options.join('   '), cls: 'dim' }])
     } else if (e.key.length === 1) {
@@ -442,6 +461,21 @@ export function EscapeGame({ onClose, onRecord }: Props) {
               ▶ PRENDRE LE CONTRÔLE
             </button>
             <button type="button" className="ghost" disabled={phase === 'boot'} onClick={onClose}>
+              ⟵ Fermer la console
+            </button>
+          </div>
+        </div>
+      )}
+
+      {phase === 'unavailable' && (
+        <div className="esc-over">
+          <div className="esc-card">
+            <h3>Résultat indisponible</h3>
+            <p role="alert">Le serveur ne retrouve plus cette partie. Vous pouvez relancer le défi.</p>
+            <button type="button" className="main" onClick={() => setPhase('intro')} ref={startButton}>
+              ↻ REJOUER
+            </button>
+            <button type="button" className="ghost" onClick={onClose}>
               ⟵ Fermer la console
             </button>
           </div>
