@@ -1,6 +1,8 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { Map as LeafletMap, Marker, latLng } from 'leaflet'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { IncidentView } from '../api'
+import { mockFetch } from '../test/fetch'
 import { Cockpit } from './Cockpit'
 import { actorPositions, canyon, timing } from './mission'
 import { scoutHazards } from './scoutHazards'
@@ -40,7 +42,29 @@ function prepare() {
   }
 }
 
-it('plays the field mission, records the scout alert and continues on the chosen alternate', () => {
+const sharedIncident: IncidentView = {
+  simulation: true,
+  incident_id: 'inc-001',
+  incident: {
+    id: 'inc-001', kind: 'wildlife', robot_id: 'CH2019', summary: 'Possible snake sighting',
+    observed_at: '2026-12-03T14:26:14+02:00', evidence_revision: 1, uncertainty: 'unconfirmed',
+    displayed_count: 2, review_status: 'none', deep_link: '/#/incidents/inc-001',
+  },
+  evidence: {
+    simulation: true, incident_id: 'inc-001', evidence_revision: 1, displayed_count: 2, received_count: 2,
+    distinct_count: 1, duplicate_ids: ['rx-002'], calculation_rule: 'Both receipts use obs-001.',
+    uncertainty: 'unconfirmed', review_status: 'none', deep_link: '/#/incidents/inc-001',
+    receipts: [
+      { id: 'rx-001', robot_id: 'CH2019', source_observation_id: 'obs-001', observed_at: '2026-12-03T14:26:14+02:00', received_at: '2026-12-03T14:26:16+02:00', evidence_link: '/#/incidents/inc-001' },
+      { id: 'rx-002', robot_id: 'CH2019', source_observation_id: 'obs-001', observed_at: '2026-12-03T14:26:14+02:00', received_at: '2026-12-03T14:26:21+02:00', evidence_link: '/#/incidents/inc-001' },
+    ],
+  },
+  draft: null,
+  decision_status: 'none',
+}
+
+it('plays the field mission, records the scout alert and continues on the chosen alternate', async () => {
+  mockFetch((url) => String(url).startsWith('/api/incidents/inc-001') ? { body: sharedIncident } : { body: { events: [], total_calls: 0, refusals: 0, injections_neutralised: 0, by_tool: {}, by_outcome: {}, seal_head: '' } })
   render(<Cockpit />)
   expect((screen.getByRole('button', { name: 'Start mission' }) as HTMLButtonElement).disabled).toBe(true)
 
@@ -56,8 +80,7 @@ it('plays the field mission, records the scout alert and continues on the chosen
   click('Start mission')
   act(() => { vi.advanceTimersByTime(timing.observation) })
 
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
-  expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
+    expect(await screen.findByRole('link', { name: 'Open incident review · inc-001' })).toBeTruthy()
   click('Preview alternate route')
   expect(screen.getByRole('heading', { name: 'Preview alternate route' })).toBeTruthy()
   expect(screen.getByText('Alternate', { exact: true })).toBeTruthy()
@@ -136,7 +159,8 @@ it('keeps manual map navigation available while following on a narrow screen', (
   expect(follow.getAttribute('aria-pressed')).toBe('false')
 })
 
-it('lets base camp and the field revisit the same observation', () => {
+it('lets base camp and the field revisit the same observation', async () => {
+  mockFetch((url) => String(url).startsWith('/api/incidents/inc-001') ? { body: sharedIncident } : { body: { events: [], total_calls: 0, refusals: 0, injections_neutralised: 0, by_tool: {}, by_outcome: {}, seal_head: '' } })
   render(<Cockpit />)
   fireEvent.click(screen.getByRole('link', { name: 'Skip to mission controls' }))
   expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Mission controls' }))
@@ -148,18 +172,33 @@ it('lets base camp and the field revisit the same observation', () => {
   prepare()
   click('Start mission')
   act(() => { vi.advanceTimersByTime(timing.observation) })
-  click('Base camp')
-  expect(screen.getByText('1 unconfirmed')).toBeTruthy()
-  click('Possible snake ahead')
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+  expect((await screen.findByRole('link', { name: 'Open incident review · inc-001' })).getAttribute('href')).toBe('/#/incidents/inc-001')
+  fireEvent.click(screen.getByTitle('Open scout observation'))
+  expect(await screen.findByRole('heading', { name: 'Possible snake sighting' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Open incident review · inc-001' }).getAttribute('href')).toBe('/#/incidents/inc-001')
+  expect(screen.getByText(/rx-001 · obs-001 · 2026-12-03T14:26:16\+02:00/)).toBeTruthy()
+  expect(screen.getByText(/rx-002 · obs-001 · 2026-12-03T14:26:21\+02:00/)).toBeTruthy()
 
   click('Field')
   fireEvent.click(screen.getByTitle('CH2019'))
   click('Open latest observation')
-  expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
+    expect(screen.getByText('2 receipts · 1 observation')).toBeTruthy()
   click('Back to mission')
   fireEvent.click(screen.getByTitle('Open scout observation'))
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+  expect(screen.getByRole('heading', { name: 'Possible snake sighting' })).toBeTruthy()
+})
+
+it('does not fall back to hard-coded receipts when the shared incident API is unavailable', async () => {
+  mockFetch((url) => String(url).startsWith('/api/incidents/inc-001')
+    ? { status: 503, body: { detail: 'unavailable' } }
+    : { body: { events: [], total_calls: 0, refusals: 0, injections_neutralised: 0, by_tool: {}, by_outcome: {}, seal_head: '' } })
+  render(<Cockpit />)
+  prepare()
+  click('Start mission')
+  act(() => { vi.advanceTimersByTime(timing.observation) })
+  fireEvent.click(screen.getByTitle('Open scout observation'))
+  expect(await screen.findByText('Shared incident evidence could not be loaded.')).toBeTruthy()
+  expect(screen.queryByText(/rx-001 · obs-001/)).toBeNull()
 })
 
 it('starts a planned trip after a valid map pick and a new route check', () => {
@@ -209,6 +248,7 @@ it('previews, dispatches and stops rover commands independently of the expeditio
 })
 
 it('opens the incident guide, copies a simulation draft and returns to the observation', async () => {
+  mockFetch((url) => String(url).startsWith('/api/incidents/inc-001') ? { body: sharedIncident } : { body: { events: [], total_calls: 0, refusals: 0, injections_neutralised: 0, by_tool: {}, by_outcome: {}, seal_head: '' } })
   Object.defineProperties(HTMLDialogElement.prototype, {
     showModal: { configurable: true, value(this: HTMLDialogElement) { this.setAttribute('open', '') } },
     close: { configurable: true, value(this: HTMLDialogElement) { this.removeAttribute('open') } },
@@ -238,7 +278,7 @@ it('opens the incident guide, copies a simulation draft and returns to the obser
   expect(screen.queryByRole('textbox', { name: 'Brouillon local' })).toBeNull()
   click('Fermer le guide')
   expect(screen.queryByRole('dialog')).toBeNull()
-  expect(screen.getByRole('heading', { name: 'Possible snake ahead' })).toBeTruthy()
+  expect(await screen.findByRole('heading', { name: 'Possible snake sighting' })).toBeTruthy()
 
   click('Ouvrir le guide de terrain')
   click('Petite coupure')

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { api, type IncidentView } from '../api'
 import { FieldGuide } from './FieldGuide'
 import type { GuideId } from './fieldGuide'
 import { Icon } from './Icon'
@@ -56,6 +57,8 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   const [guide, setGuide] = useState<GuideId | 'index' | null>(null)
   const [view, setView] = useState<'field' | 'base'>('field')
   const [replay, setReplay] = useState(initialReplay)
+  const [incidentView, setIncidentView] = useState<IncidentView | null>(null)
+  const [incidentLoadError, setIncidentLoadError] = useState(false)
   const { elapsed, playing, reported, panel } = replay
   const completed = checked.filter(Boolean).length
   const arrived = elapsed === timing.arrival
@@ -86,6 +89,23 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   useEffect(() => {
     explorerPosition.current = [explorerLat, explorerLng]
   }, [explorerLat, explorerLng])
+
+  useEffect(() => {
+    if (!reported) return
+    let active = true
+    api.incident(observation.id).then((view) => {
+      if (active) {
+        setIncidentView(view)
+        setIncidentLoadError(false)
+      }
+    }).catch(() => {
+      if (active) {
+        setIncidentView(null)
+        setIncidentLoadError(true)
+      }
+    })
+    return () => { active = false }
+  }, [reported])
 
   useEffect(() => {
     if (!anyRoverMoving) return
@@ -323,9 +343,9 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
               )}
 
               {reported && (
-                <button type="button" onClick={() => openPanel('incident')} className="namib-alert-link">
-                  <Icon name="alert" size={18} /> {observation.title}<Icon name="chevron" size={16} />
-                </button>
+                <a href={incidentView?.incident.deep_link ?? `/#/incidents/${observation.id}`} className="namib-alert-link">
+                  <Icon name="alert" size={18} /> {incidentView?.incident.summary ?? 'CH2019 reported an incident'}<Icon name="chevron" size={16} />
+                </a>
               )}
 
               {view === 'field' && !arrived && (
@@ -353,22 +373,36 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
           {(panel === 'incident' || panel === 'preview') && (
             <>
               <div className="namib-panel-heading"><span className="namib-panel-icon is-amber"><Icon name="alert" size={18} /></span><span>Scout observation</span></div>
-              <h1>{panel === 'preview' ? 'Preview alternate route' : observation.title}</h1>
-              <p className="namib-location">CH2019 · {observation.time} · Unconfirmed</p>
+              <h1>{panel === 'preview' ? 'Preview alternate route' : incidentView?.incident.summary ?? (incidentLoadError ? 'Incident details unavailable' : 'Loading incident details…')}</h1>
+              <p className="namib-location">
+                CH2019 · {incidentView?.evidence.receipts[0]?.observed_at ?? '—'} · {incidentView?.evidence.uncertainty ?? '—'}
+              </p>
+              {panel === 'incident' && <a className="namib-alert-link" href={incidentView?.incident.deep_link ?? `/#/incidents/${observation.id}`}>Open incident review · {observation.id}</a>}
               {panel === 'incident' && (
                 <>
                   <figure className="namib-evidence">
                     <img src="/namib/scout-frame.jpg" alt="Illustrative scout camera frame of a possible snake on a gravel trail" />
                     <figcaption><Icon name="camera" size={15} /> Simulated camera evidence</figcaption>
                   </figure>
-                  <div className="namib-evidence-summary"><strong>2 receipts · 1 observation</strong><small>Both reports share observation ID obs-001.</small></div>
+                  <div className="namib-evidence-summary">
+                    {incidentView ? (
+                      <>
+                        <strong>{incidentView.evidence.received_count} receipts · {incidentView.evidence.distinct_count} observation</strong>
+                        <small>{incidentView.evidence.calculation_rule}</small>
+                      </>
+                    ) : (
+                      <small>{incidentLoadError ? 'Shared incident evidence could not be loaded.' : 'Loading shared incident evidence…'}</small>
+                    )}
+                  </div>
                   <button type="button" className="namib-secondary" onClick={() => setGuide('serpent')} lang="fr">
                     <Icon name="book" size={18} /> Guide · Serpent aperçu
                   </button>
-                  <details className="namib-receipts">
+                  {incidentView && <details className="namib-receipts">
                     <summary>View source receipts</summary>
-                    {observation.receipts.map((receipt) => <div key={receipt.id}>{receipt.id} · {receipt.observationId} · {receipt.time}</div>)}
-                  </details>
+                    {incidentView?.evidence.receipts.map((receipt) => (
+                      <div key={receipt.id}>{receipt.id} · {receipt.source_observation_id} · {receipt.received_at}</div>
+                    ))}
+                  </details>}
                   {route === 'access-road' && !arrived && elapsed <= timing.observation && (
                     <button className="namib-primary" type="button" onClick={() => openPanel('preview')}>Preview alternate route <Icon name="arrow" size={19} /></button>
                   )}
