@@ -73,6 +73,10 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 
 | Outil | Accès | Rôle |
 | ----- | ----- | ---- |
+| `get_mission_status` | lecteur | mission de démonstration, fraîcheur de la dernière observation et incidents actifs |
+| `list_incidents` | lecteur | incidents, filtrables par robot (`CH2019`, `QrX16`) et type (`wildlife`, `telemetry`) |
+| `get_incident_evidence` | lecteur | reçus partagés avec le cockpit, nombre de transmissions, observations distinctes et règle de calcul |
+| `create_review_draft` | opérateur | propose une correction de doublon calculée par le serveur ; ne peut jamais l'appliquer |
 | `get_cockpit` | lecteur | environnement, position, constantes, robots QrX16 et CH2019 |
 | `get_forecast` | lecteur | prévisions horaires (1 à 72 h) |
 | `list_alerts` | lecteur | alertes actives (texte non fiable : passé au bouclier anti-injection) |
@@ -81,8 +85,7 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 | `list_tasks` | lecteur | protocoles du jour |
 | `hq_summary` | lecteur | synthèse QG Star Command |
 | `get_vigilance` | lecteur | vigilance de l'explorateur : statut, score, test de réaction en retard |
-| `get_mission_status`, `list_incidents`, `get_incident_evidence` | lecteur | mission, incidents des robots, preuves d'un incident (reçus, doublons, compte affiché, règle de calcul) |
-| `propose_duplicate_correction` | opérateur | **propose** de corriger un incident compté en double ; le serveur vérifie le doublon et calcule le compte, une personne valide |
+| `propose_duplicate_correction` | opérateur | raccourci vers `create_review_draft` avec la révision des reçus courante |
 | `raise_alert` | opérateur | **propose** une alerte : elle attend un clic humain sur le cockpit, rien n'est encore levé |
 | `action_status` | opérateur | suit une proposition : en attente, validée (avec le n° d'alerte), refusée, retirée, expirée |
 | `cancel_action` | opérateur | retire une de ses propositions tant qu'elle attend (jamais la valider) |
@@ -91,6 +94,25 @@ Sur le site, **IA → Mode jury** affiche ces configurations déjà remplies ave
 **Missions prêtes (prompts)** : `briefing_du_matin`, `preparer_sortie` (durée, mode), `rapport_qg`.
 **Documents (ressources)** : `namib://manuel-assistant` (règles d'engagement),
 `namib://seuils-alertes` (seuils réellement appliqués, lus dans `alerts.py`).
+
+### Revue d'un incident NAMIB
+
+Le parcours de démonstration utilise `inc-001` et la route `/#/incidents/inc-001`. La clé lecteur peut lire
+la mission, les incidents et les reçus. La clé opérateur MCP peut aussi appeler `create_review_draft` ; elle
+ne peut ni accepter ni reporter une correction. Le raccourci `propose_duplicate_correction` renvoie le même
+brouillon et son `deep_link`, à ouvrir pour la décision humaine. Le brouillon est calculé par le serveur et réutilise le même
+store que le navigateur. Les deux transmissions `rx-001` et `rx-002` pointent vers `obs-001`, donc deux reçus
+restent visibles tandis que la proposition ramène le nombre affiché de deux à un.
+
+Seule une personne au cockpit peut choisir **Accept correction** ou **Leave for review**. Elle fournit le PIN
+`NAMIB_COCKPIT_PIN`, distinct des clés MCP, dans l'en-tête `X-Cockpit-Pin` de la requête navigateur de même
+origine. L'acceptation change le nombre affiché ; le report le laisse à deux. Dans les deux cas, l'incident
+reste non confirmé et les reçus sont conservés. Le motif libre saisi par l'opérateur n'est pas renvoyé par la
+vue publique de l'incident ni par les outils MCP.
+
+Le store est en mémoire, mono-processus et destiné à la démonstration : brouillons et décisions reviennent à
+la fixture initiale au redémarrage du serveur. L'activité MCP filtrée par incident est visible à
+`/api/mcp/activity?incident_id=inc-001`.
 
 ## 4. Sécurité, couche par couche
 
