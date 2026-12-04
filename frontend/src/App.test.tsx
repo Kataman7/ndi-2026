@@ -76,7 +76,7 @@ describe('<App />', () => {
     ['#/vigilance', 'Vigilance'],
     ['#/bodyhealth', 'bodyHealth'],
     ['#/hq', 'QG Star Command'],
-    ['#/ia', 'Liaison IA'],
+    ['#/ia', 'AI Link'],
     ['#/admin/logs', "Journal d'erreurs"],
     ['#/accueil', 'Seul dans le Namib Jamais seul'],
   ])('routes %s', async (hash, heading) => {

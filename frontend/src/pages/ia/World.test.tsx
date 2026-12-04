@@ -48,7 +48,7 @@ describe('the scene at the top of the IA page', () => {
     gpu.context.mockImplementation(() => null)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { container } = render(<World {...look(13)} snap={snapshot} />)
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true'))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Drawing' }).getAttribute('aria-pressed')).toBe('true'))
     expect(container.querySelector('svg.desert')).toBeTruthy()
     expect(container.querySelector('.world.is-live')).toBeNull()
   })
@@ -56,7 +56,7 @@ describe('the scene at the top of the IA page', () => {
   it('stays the drawn desert on a computer without a graphics card, unless the person asks for the model', async () => {
     with3d('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')
     const { container } = render(<World {...look(13)} snap={snapshot} />)
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true'))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Drawing' }).getAttribute('aria-pressed')).toBe('true'))
     expect(container.querySelector('svg.desert')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Relief' }))
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
@@ -74,7 +74,7 @@ describe('the scene at the top of the IA page', () => {
     expect(container.querySelector('.world.is-live')).toBeTruthy()
     for (let i = 0; i < 12; i++) gpu.frame(200) // still too slow: the drawing
     await vi.waitFor(() => expect(container.querySelector('svg.desert')).toBeTruthy())
-    expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Drawing' }).getAttribute('aria-pressed')).toBe('true')
     expect(localStorage.getItem('namib.ia.vue')).toBeNull() // the page decided, not the person: nothing is remembered
   })
 
@@ -101,19 +101,19 @@ describe('the scene at the top of the IA page', () => {
     for (let i = 0; i < 220; i++) gpu.frame(40)
     const home = camp.style.transform
 
-    fireEvent.click(screen.getByRole('button', { name: 'Vu du ciel' }))
-    expect(pressed()).toEqual(['Vu du ciel'])
-    expect(screen.getByRole('link', { name: 'Ouvrir la carte de mission' }).getAttribute('href')).toBe('#/map')
+    fireEvent.click(screen.getByRole('button', { name: 'From the sky' }))
+    expect(pressed()).toEqual(['From the sky'])
+    expect(screen.getByRole('link', { name: 'Open the mission map' }).getAttribute('href')).toBe('#/map')
     expect(container.querySelector('.world.is-sky')).toBeTruthy()
     await gpu.settle()
     for (let i = 0; i < 220; i++) gpu.frame(40)
     expect(camp.style.transform).not.toBe(home) // the eye went up
     expect(localStorage.getItem('namib.ia.vue')).toBe('ciel')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dessin' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Drawing' }))
     await vi.waitFor(() => expect(container.querySelector('svg.desert')).toBeTruthy())
     expect(container.querySelector('.pins')).toBeNull()
-    expect(screen.queryByRole('link', { name: 'Ouvrir la carte de mission' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Open the mission map' })).toBeNull()
     expect(localStorage.getItem('namib.ia.vue')).toBe('dessin')
   })
 
@@ -124,7 +124,7 @@ describe('the scene at the top of the IA page', () => {
     await new Promise((r) => setTimeout(r, 30))
     expect(container.querySelector('svg.desert')).toBeTruthy()
     expect(gpu.context).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Drawing' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('becomes a 3D model: sky, relief, pieces, and labels pinned on them', async () => {
@@ -142,9 +142,9 @@ describe('the scene at the top of the IA page', () => {
     for (const id of ['camp', 'summit', 'canyon', 'explorer', 'rover', 'scout']) {
       expect((container.querySelector(`.pin-${id}`) as HTMLElement).style.transform).toMatch(/^translate\(/)
     }
-    expect(container.querySelector('.pin-camp')?.textContent).toBe('Camp de base')
-    expect(container.querySelector('.pin-explorer')?.textContent).toMatch(/^Explorateur\d+ bpm/) // a live reading from the cockpit
-    expect(container.querySelector('.pin-scout')?.textContent).toMatch(/^CH2019\d+ %/)
+    expect(container.querySelector('.pin-camp')?.textContent).toBe('Base camp')
+    expect(container.querySelector('.pin-explorer')?.textContent).toMatch(/^Explorer\d+ bpm/) // a live reading from the cockpit
+    expect(container.querySelector('.pin-scout')?.textContent).toMatch(/^CH2019\d+%/)
     expect((container.querySelector('.sun-handle') as HTMLElement).style.transform).toMatch(/^translate\(/)
 
     // Once the eye has come down from the sky, the pieces move: a new picture about thirty
@@ -240,7 +240,7 @@ describe('the scene at the top of the IA page', () => {
     with3d()
     const { container } = render(<World {...look(13)} snap={snapshot} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
-    expect(container.querySelector('.pin-explorer u')?.textContent).toMatch(/^hydratation \d+ % · SpO₂ \d+ %$/)
+    expect(container.querySelector('.pin-explorer u')?.textContent).toMatch(/^hydration \d+% · SpO₂ \d+%$/)
     expect(container.querySelector('.pin-rover u')?.textContent).toContain(' · ')
     expect(container.querySelector('.pin-camp u')).toBeNull()
   })
@@ -254,17 +254,17 @@ describe('the scene at the top of the IA page', () => {
     document.exitFullscreen = leave
     const { container } = render(<Assistant />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
-    fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
     expect(enter).toHaveBeenCalledTimes(1)
     expect(enter.mock.instances[0]).toBe(container.querySelector('.ia-top')) // the scene and the line of defense under it
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: container.querySelector('.ia-top') })
-    fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Full screen' }))
     expect(leave).toHaveBeenCalledTimes(1)
     Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
 
     // The page also says in words what the model shows: a proposal waits, and the pulse of the link.
-    expect(await screen.findByText(/proposition(s)? attend/)).toBeTruthy()
-    expect(screen.getByRole('img', { name: /^Activité des IA : \d+ demandes, dont \d+ refusées$/ })).toBeTruthy()
+    expect(await screen.findByText(/proposals? waiting/)).toBeTruthy()
+    expect(screen.getByRole('img', { name: /^AI activity: \d+ requests, \d+ refused$/ })).toBeTruthy()
     await vi.waitFor(() => expect(container.querySelector('.ridge-stop.is-asked')).toBeTruthy())
   })
 
@@ -272,15 +272,15 @@ describe('the scene at the top of the IA page', () => {
     with3d()
     setPin('sable-et-cactus-2026')
     serveApi({
-      'POST /api/mcp/control/selftest': () => ({ body: { held: 13, total: 13, checks: [{ name: 'clé inventée', held: true, detail: '401' }] } }),
+      'POST /api/mcp/control/selftest': () => ({ body: { held: 13, total: 13, checks: [{ name: 'made-up key', held: true, detail: '401' }] } }),
     })
     const seen = vi.fn()
     Element.prototype.scrollIntoView = seen
     const { container } = render(<Assistant auditMs={150} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
-    fireEvent.click(await screen.findByRole('button', { name: 'Tester les défenses' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Test the defences' }))
     const caption = () => container.querySelector('.ridge figcaption')?.textContent ?? ''
-    await vi.waitFor(() => expect(caption()).toContain('13 attaques lancées, 13 repoussées'))
+    await vi.waitFor(() => expect(caption()).toContain('13 attacks launched, 13 repelled'))
     expect(seen).toHaveBeenCalled() // the page came back up to the scene and its track, where the audit is played
     await vi.waitFor(() => expect(caption()).not.toContain('Audit'))
   })
@@ -289,23 +289,23 @@ describe('the scene at the top of the IA page', () => {
     with3d()
     serveApi()
     const { container } = render(<Assistant tourMs={130} />)
-    await screen.findByText(/il faut la clé opérateur\./)
+    await screen.findByText(/the operator key is needed\./)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     const open = () => container.querySelector('.ridge-stop.is-open')?.textContent ?? ''
-    fireEvent.click(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' }))
-    await vi.waitFor(() => expect(open()).toContain('IA'))
-    expect(screen.getByRole('button', { name: 'Arrêter la visite' }).getAttribute('aria-pressed')).toBe('true')
-    await vi.waitFor(() => expect(open()).toContain('Bouclier'))
+    fireEvent.click(screen.getByRole('button', { name: 'Guided tour of the 7 checks' }))
+    await vi.waitFor(() => expect(open()).toContain('AI'))
+    expect(screen.getByRole('button', { name: 'Stop the tour' }).getAttribute('aria-pressed')).toBe('true')
+    await vi.waitFor(() => expect(open()).toContain('Shield'))
     await vi.waitFor(() => expect(open()).toContain('Cockpit'))
     // At the end the eye goes home and the button is ready again.
     await vi.waitFor(() => expect(container.querySelector('.ridge-stop.is-open')).toBeNull())
-    expect(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Guided tour of the 7 checks' })).toBeTruthy()
 
     // A person who picks a checkpoint takes over from the tour.
-    fireEvent.click(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' }))
-    await vi.waitFor(() => expect(open()).toContain('IA'))
-    fireEvent.click(screen.getByRole('button', { name: /^Contrôle Format/ }))
-    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' })).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Guided tour of the 7 checks' }))
+    await vi.waitFor(() => expect(open()).toContain('AI'))
+    fireEvent.click(screen.getByRole('button', { name: /^Format check/ }))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Guided tour of the 7 checks' })).toBeTruthy())
     await new Promise((r) => setTimeout(r, 300))
     expect(open()).toContain('Format')
   })
@@ -320,6 +320,6 @@ describe('the scene at the top of the IA page', () => {
     hero.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect
     fireEvent.pointerDown(container.querySelector('.sun-handle') as Element, { clientX: 500 })
     fireEvent.pointerMove(hero, { clientX: 600 })
-    expect(await screen.findByText('Aperçu à 17:12')).toBeTruthy()
+    expect(await screen.findByText('Preview at 17:12')).toBeTruthy()
   })
 })

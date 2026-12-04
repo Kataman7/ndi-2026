@@ -60,7 +60,7 @@ export function Ridge({
                   type="button"
                   className="ridge-node"
                   aria-pressed={selected === s.id}
-                  aria-label={`Contrôle ${s.label} : ${s.role}${asked ? `, ${waiting} en attente` : ''}`}
+                  aria-label={`${s.label} check: ${s.role}${asked ? `, ${waiting} waiting` : ''}`}
                   onClick={() => onSelect(selected === s.id ? null : s.id)}
                 >
                   <Icon name={s.id} size={21} />
@@ -76,25 +76,24 @@ export function Ridge({
       <figcaption aria-live="polite">
         {audit ? (
           <>
-            <strong>Audit des défenses.</strong>{' '}
-            {audit.running ? 'Le serveur s’attaque lui-même…' : `${audit.total} attaques lancées, ${audit.held} repoussées.`}
+            <strong>Defence audit.</strong>{' '}
+            {audit.running ? 'The server is attacking itself…' : `${audit.total} attacks launched, ${audit.held} repelled.`}
           </>
         ) : cut ? (
           <>
-            <strong>Liaison coupée.</strong> Aucune IA ne peut joindre le site tant qu'une personne ne la rétablit
-            pas.
+            <strong>Link cut.</strong> No AI can reach the site until a person restores it.
           </>
         ) : open ? (
           <>
-            <strong>{open.label}</strong> : {open.role}. {tally(open.id, byOutcome)}. Le journal de bord ne montre
-            plus que ce contrôle.
+            <strong>{open.label}</strong>: {open.role}. {tally(open.id, byOutcome)}. The logbook now shows this
+            check only.
           </>
         ) : latest && j ? (
           <>
-            Dernière demande, <strong>{latest.name}</strong> : {j.sentence}.
+            Latest request, <strong>{latest.name}</strong>: {j.sentence}.
           </>
         ) : (
-          "Aucune demande pour l'instant. Branchez une IA pour la voir passer les contrôles."
+          'No request yet. Connect an AI to watch it go through the checks.'
         )}
       </figcaption>
     </figure>

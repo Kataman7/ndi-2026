@@ -39,12 +39,12 @@ describe('line of defense', () => {
 
   it('counts per checkpoint, with singular and plural', () => {
     const counts = { ok: 3, confirme: 1, refuse: 1, non_authentifie: 2, injection_neutralisee: 1 }
-    expect(tally('ia', counts)).toBe('8 envoyées')
-    expect(tally('cle', counts)).toBe('3 bloquées')
-    expect(tally('origine', counts)).toBe('0 bloquées')
-    expect(tally('bouclier', counts)).toBe('1 signalée')
-    expect(tally('humain', counts)).toBe('0 propositions')
-    expect(tally('cockpit', counts)).toBe('5 abouties')
+    expect(tally('ia', counts)).toBe('8 sent')
+    expect(tally('cle', counts)).toBe('3 blocked')
+    expect(tally('origine', counts)).toBe('0 blocked')
+    expect(tally('bouclier', counts)).toBe('1 flagged')
+    expect(tally('humain', counts)).toBe('0 proposals')
+    expect(tally('cockpit', counts)).toBe('5 delivered')
   })
 
   it('tells which requests a checkpoint stopped or flagged', () => {
@@ -78,7 +78,7 @@ describe('the requests that run along the track', () => {
     const news = arrivals(feed, 2)
     expect(news.map((p) => p.id)).toEqual([3, 4, 5])
     expect(news.map((p) => p.tone)).toEqual(['blocked', 'flagged', 'blocked'])
-    expect(news[0].to).toBeCloseTo(1 / 6, 9) // stopped at « Clé »
+    expect(news[0].to).toBeCloseTo(1 / 6, 9) // stopped at « Key »
     expect(news[1].to).toBe(1) // all the way to the cockpit
     expect(news[2].to).toBe(0) // the link is cut: it never leaves
     expect(news.map((p) => p.wait)).toEqual([0, 0.22, 0.44])

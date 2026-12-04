@@ -18,8 +18,8 @@ type Props = {
 // Three ways to look at the place, offered in a switch like the cockpit's own.
 const VIEWS = [
   { id: 'relief', label: 'Relief' },
-  { id: 'ciel', label: 'Vu du ciel' },
-  { id: 'dessin', label: 'Dessin' },
+  { id: 'ciel', label: 'From the sky' },
+  { id: 'dessin', label: 'Drawing' },
 ] as const
 type View = (typeof VIEWS)[number]['id']
 const KEPT = 'namib.ia.vue'
@@ -34,21 +34,25 @@ function keptView(): View | null {
   }
 }
 
+// What each robot does and how it is, in the words of this page (the cockpit says them in French).
+const JOBS: Record<string, string> = { QrX16: 'pack mule, comes back to camp by itself', CH2019: 'patrols around the camp' }
+const STATES: Record<string, string> = { ok: 'ok', alerte: 'alert', 'batterie faible': 'low battery' }
+
 // The labels pinned on the model, named as on the mission map. The explorer and the robots
 // carry a live reading from the cockpit, and more of it when the pointer rests on them.
 function labels(snap: Snapshot | null): Record<string, [name: string, reading?: string, more?: string]> {
   const robot = (id: string): [string, string?, string?] => {
     const found = snap?.robots.find((r) => r.id === id)
-    return found ? [id, `${Math.round(found.battery_pct)} %`, `${found.role} · ${found.status}`] : [id]
+    return found ? [id, `${Math.round(found.battery_pct)}%`, `${JOBS[id] ?? found.role} · ${STATES[found.status] ?? found.status}`] : [id]
   }
   const body = snap?.vitals
   return {
-    camp: ['Camp de base'],
-    summit: ['Dune Elim'],
-    canyon: ['Canyon de Sesriem'],
+    camp: ['Base camp'],
+    summit: ['Elim Dune'],
+    canyon: ['Sesriem Canyon'],
     explorer: body
-      ? ['Explorateur', `${Math.round(body.heart_rate_bpm)} bpm`, `hydratation ${Math.round(body.hydration_pct)} % · SpO₂ ${Math.round(body.spo2_pct)} %`]
-      : ['Explorateur'],
+      ? ['Explorer', `${Math.round(body.heart_rate_bpm)} bpm`, `hydration ${Math.round(body.hydration_pct)}% · SpO₂ ${Math.round(body.spo2_pct)}%`]
+      : ['Explorer'],
     rover: robot('QrX16'),
     scout: robot('CH2019'),
   }
@@ -126,7 +130,7 @@ export function World({ hour, snap, colours, night, cut }: Props) {
     })
   }, [live, hour, colours, night, snap, cut])
 
-  // « Vu du ciel » lifts the eye above the model.
+  // « From the sky » lifts the eye above the model.
   useEffect(() => {
     if (live) stage.current?.overview(view === 'ciel')
   }, [live, view])
@@ -181,18 +185,18 @@ export function World({ hour, snap, colours, night, cut }: Props) {
       {drawn && <Desert hour={hour} snap={snap} />}
       <canvas className="world-canvas" ref={canvas} role="presentation" />
       {able && (
-        <div className="view-switch" role="group" aria-label="Affichage du décor">
+        <div className="view-switch" role="group" aria-label="View of the scene">
           {VIEWS.map((v) => (
             <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => choose(v.id)}>
               {v.label}
             </button>
           ))}
           <button type="button" className="fill" onClick={fill}>
-            Plein écran
+            Full screen
           </button>
           {view === 'ciel' && (
             <a href="#/map" className="view-link">
-              Ouvrir la carte de mission
+              Open the mission map
             </a>
           )}
         </div>
