@@ -29,6 +29,34 @@ const ridge = (t: number) => {
   return u < 0.68 ? u / 0.68 : (1 - u) / 0.32
 }
 
+// Across the dunes of the sand sea: a crest stands wherever this number passes a whole plus 0.68.
+export function across(x: number, z: number): number {
+  const n2 = Math.sin(0.7 * z - 1.3 * Math.sin(0.6 * x + 2))
+  return (0.94 * x + 0.34 * z) / 0.78 + 0.4 * n2 + 0.2 * Math.sin(1.9 * z + 0.4)
+}
+export const WIND: [number, number] = [0.94, 0.34] // the wind climbs the long slope and blows the sand off the crest
+
+// Points along the crests, where the wind lifts the sand: the arms of Elim Dune, then the sand sea.
+export function crests(): [x: number, z: number][] {
+  const found: [number, number][] = []
+  for (let arm = 0; arm < 3; arm++) {
+    for (let r = 0.07; r < 0.72; r += 0.008) {
+      const turn = (arm * Math.PI - 0.5 - 1.8 * r) / 1.5
+      found.push([ELIM[0] + r * Math.cos(turn), ELIM[1] + r * Math.sin(turn)])
+    }
+  }
+  for (let z = -2.4; z < 6.5; z += 0.085) {
+    let before = across(-8.2, z)
+    for (let x = -8.2 + 0.02; x < -0.9; x += 0.02) {
+      const now = across(x, z)
+      const crossed = Math.floor(now - 0.68) !== Math.floor(before - 0.68)
+      before = now
+      if (crossed && land(x, z)[0] > 0.07) found.push([x, z])
+    }
+  }
+  return found
+}
+
 // Height in kilometres, and how much of it is dune (0 on the plain, 1 on the sand).
 export function land(x: number, z: number): [height: number, dune: number] {
   const n1 = Math.sin(0.9 * x + 1.7 * Math.sin(0.5 * z + 1))
@@ -37,9 +65,9 @@ export function land(x: number, z: number): [height: number, dune: number] {
 
   const u = -0.92 * x + 0.38 * z
   const sea = smoothstep(1, 2.3, u + 0.3 * n1)
-  const across = (0.94 * x + 0.34 * z) / 0.78 + 0.4 * n2 + 0.2 * Math.sin(1.9 * z + 0.4)
-  const crest = ridge(across) ** 1.3
-  const swell = 0.6 + 0.4 * Math.sin(1.5 * z + 1.3 * n1 + 0.8 * across)
+  const over = across(x, z)
+  const crest = ridge(over) ** 1.3
+  const swell = 0.6 + 0.4 * Math.sin(1.5 * z + 1.3 * n1 + 0.8 * over)
   let dune = sea * (0.16 + 0.34 * smoothstep(1.5, 6, u)) * crest * swell
 
   const dx = x - ELIM[0]

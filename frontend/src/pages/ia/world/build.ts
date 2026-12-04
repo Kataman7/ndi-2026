@@ -25,11 +25,29 @@ export class Shape {
   glow: number[] = []
   ground: number[] = [] // height of the ground under the piece, where its shadow falls
   shade: number[] = [] // 1 when the piece casts a shadow on flat ground
+  wave: number[] = [] // how far the wind moves it (kilometres); negative for cloth and flames, which flutter
+  joint: number[] = [] // what moves by itself: [1 or -1, hinge height] for a leg or an arm, [2, 0] for a wing
 
   private origin: Vec = [0, 0, 0]
   private yaw = 0
   private size = 1
   private casts = 1
+  private sway = 0
+  private hinge: [number, number] = [0, 0]
+
+  // Everything added inside `make` moves with the wind.
+  swaying(amount: number, make: () => void) {
+    this.sway = amount
+    make()
+    this.sway = 0
+  }
+
+  // Everything added inside `make` swings from a hinge (a leg, an arm) or flaps (a wing).
+  swinging(side: number, height: number, make: () => void) {
+    this.hinge = [side, height * this.size]
+    make()
+    this.hinge = [0, 0]
+  }
 
   // Everything added inside `make` is placed at `origin` (kilometres), turned and scaled.
   place(origin: Vec, yaw: number, size: number, make: () => void, casts = true) {
@@ -71,6 +89,8 @@ export class Shape {
         this.glow.push(glow)
         this.ground.push(this.origin[1])
         this.shade.push(this.casts)
+        this.wave.push(this.sway)
+        this.joint.push(...this.hinge)
       }
     }
   }
@@ -118,6 +138,23 @@ export class Shape {
     }
     if (ra > 0) this.face(low, colour, middle, glow)
     if (rb > 0) this.face(high, colour, middle, glow)
+  }
+
+  // A round thing turned on a lathe: rings of a given radius at a given height, one colour per
+  // side, so a balloon gets its stripes. A radius of zero closes the shape in a point.
+  lathe(centre: Vec, rings: [radius: number, height: number][], colours: string[], sides = 8, glow = 0) {
+    const at = (ring: number, side: number): Vec => {
+      const t = (side / sides) * Math.PI * 2
+      return [centre[0] + Math.cos(t) * rings[ring][0], centre[1] + rings[ring][1], centre[2] + Math.sin(t) * rings[ring][0]]
+    }
+    const inside: Vec = [centre[0], centre[1] + (rings[0][1] + rings[rings.length - 1][1]) / 2, centre[2]]
+    for (let r = 0; r < rings.length - 1; r++) {
+      for (let i = 0; i < sides; i++) {
+        const quad = [at(r, i), at(r, i + 1), at(r + 1, i + 1), at(r + 1, i)]
+        const ring = rings[r][0] === 0 ? quad.slice(1) : rings[r + 1][0] === 0 ? quad.slice(0, 3) : quad
+        this.face(ring, colours[i % colours.length], inside, glow)
+      }
+    }
   }
 
   get count() {

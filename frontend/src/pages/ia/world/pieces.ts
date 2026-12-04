@@ -4,7 +4,7 @@
 // the map puts them.
 
 import { ROUTES, SITES, stage, type Spot } from './geo'
-import { ELIM, heightAt, PAN } from './land'
+import { ELIM, heightAt, land, PAN } from './land'
 import { Shape, type Vec } from './build'
 import { BARRIER, GATES, heading, onTrack } from './trail'
 
@@ -31,6 +31,7 @@ const C = {
   hull: '#ece4d2', cargo: '#b58a55', wheel: '#2b2622', metal: '#8d8a82', beacon: '#7dffa8', lens: '#9fe3ff',
   bark: '#4a3426', leaf: '#5d8648', leafLight: '#7aa055', quiverBark: '#cdb78d', quiverLeaf: '#6f9463',
   dead: '#2e2019', strap: '#4f7446', strapDry: '#8a8a4a', rock: '#8a6a55', grass: '#c9a25a', oryx: '#3a2a26', horn: '#241a17',
+  flame: '#ffb347', ember: '#ff7a2e', log: '#3b2a20', panel: '#1f3a5c', balloonA: '#c8432b', balloonB: '#f3e8d0', balloonC: '#e9a13b', basket: '#7a5638', bird: '#2a2024',
   track: '#fff3dc', post: '#7a5638', beam: '#5b3f2a', plate: '#faf8f1', pine: '#103d2c', stone: '#5a4030', red: '#c8432b', white: '#fbf6ea', alarm: '#ff5a3c',
 }
 
@@ -44,20 +45,34 @@ function tent(s: Shape) {
   s.face([[-w, 0, l], [w, 0, l], ridgeB], C.canvas, inside)
   s.face([[-w, 0, -l], [w, 0, -l], ridgeA], C.canvasDark, inside)
   s.face([[-0.55, 0, l + 0.02], [0.55, 0, l + 0.02], [0, 1.7, l + 0.02]], C.door, inside)
+  for (const [x, z] of [[-w - 0.9, l + 0.6], [w + 0.9, l + 0.6], [-w - 0.9, -l - 0.6], [w + 0.9, -l - 0.6]]) {
+    s.limb([Math.sign(x) * w * 0.5, h * 0.52, Math.sign(z) * l], [x, 0, z], 0.018, 0.018, C.pole, 3) // guy ropes
+  }
   s.limb([0, 0, l + 1.3], [0, 4.6, l + 1.3], 0.07, 0.05, C.pole)
-  s.face([[0, 4.5, l + 1.3], [0, 3.6, l + 1.3], [1.5, 4.05, l + 1.3]], C.flag)
+  s.swaying(-0.006, () => s.face([[0, 4.5, l + 1.3], [0, 3.6, l + 1.3], [1.5, 4.05, l + 1.3]], C.flag))
   s.box([-2.9, 0.4, 1.2], [0.9, 0.8, 0.9], C.crate)
   s.box([-2.7, 0.3, 2.3], [0.7, 0.6, 0.7], C.crateDark)
   s.box([-2.9, 1.0, 1.2], [0.28, 0.4, 0.28], C.lamp, 1)
+  // A solar panel, a dish for the link with the HQ, and the campfire.
+  s.limb([3.2, 0, -1.6], [3.2, 0.9, -1.6], 0.06, 0.06, C.metal, 4)
+  s.face([[2.3, 0.6, -2.3], [4.1, 0.6, -2.3], [4.1, 1.5, -1.1], [2.3, 1.5, -1.1]], C.panel)
+  s.limb([3.6, 0, 1.4], [3.6, 1.5, 1.4], 0.06, 0.05, C.metal, 4)
+  s.lathe([3.6, 1.5, 1.4], [[0, 0], [0.5, 0.18], [0.8, 0.5]], [C.plate, C.canvasDark], 8)
+  for (const turn of [0, 2.1, 4.2]) s.limb([-1 + Math.cos(turn) * 0.5, 0.08, 4.6 + Math.sin(turn) * 0.5], [-1 - Math.cos(turn) * 0.5, 0.2, 4.6 - Math.sin(turn) * 0.5], 0.1, 0.09, C.log, 4)
+  s.swaying(-0.003, () => {
+    s.lathe([-1, 0.15, 4.6], [[0.34, 0], [0.24, 0.45], [0, 1.15]], [C.ember, C.flame], 5, 1)
+    s.lathe([-0.85, 0.15, 4.7], [[0.2, 0], [0.14, 0.3], [0, 0.75]], [C.flame, C.lamp], 4, 1)
+  })
 }
 
 function explorer(s: Shape) {
-  s.limb([-0.17, 0, 0], [-0.15, 0.9, 0], 0.11, 0.13, C.boots, 4)
-  s.limb([0.17, 0, 0], [0.15, 0.9, 0], 0.11, 0.13, C.boots, 4)
+  s.swinging(1, 0.9, () => s.limb([-0.17, 0, 0], [-0.15, 0.9, 0], 0.11, 0.13, C.boots, 4))
+  s.swinging(-1, 0.9, () => s.limb([0.17, 0, 0], [0.15, 0.9, 0], 0.11, 0.13, C.boots, 4))
   s.box([0, 1.25, 0], [0.62, 0.74, 0.38], C.jacket)
   s.box([0, 1.3, -0.3], [0.5, 0.62, 0.26], C.pack)
-  s.limb([-0.4, 1.55, 0], [-0.46, 0.95, 0.08], 0.09, 0.08, C.jacket, 4)
-  s.limb([0.4, 1.55, 0], [0.46, 0.95, 0.08], 0.09, 0.08, C.jacket, 4)
+  s.swinging(-1, 1.55, () => s.limb([-0.4, 1.55, 0], [-0.46, 0.95, 0.08], 0.09, 0.08, C.jacket, 4))
+  s.swinging(1, 1.55, () => s.limb([0.4, 1.55, 0], [0.46, 0.95, 0.08], 0.09, 0.08, C.jacket, 4))
+  s.limb([0.52, 0, 0.18], [0.5, 1.5, 0.12], 0.035, 0.03, C.pole, 4) // a walking staff
   s.ball([0, 1.82, 0], [0.19, 0.2, 0.19], C.skin)
   s.limb([0, 1.93, 0], [0, 1.97, 0], 0.42, 0.42, C.hat, 7)
   s.limb([0, 1.97, 0], [0, 2.14, 0], 0.2, 0.17, C.hat, 6)
@@ -86,9 +101,13 @@ function acacia(s: Shape) {
   s.limb([0.3, 2.6, 0.1], [-1.7, 4.9, 0.3], 0.26, 0.12, C.bark)
   s.limb([0.3, 2.6, 0.1], [2.0, 5.2, -0.4], 0.26, 0.12, C.bark)
   s.limb([0.3, 2.6, 0.1], [0.3, 5.6, 1.3], 0.2, 0.1, C.bark)
-  s.ball([-1.9, 5.3, 0.2], [2.7, 0.75, 2.3], C.leaf)
-  s.ball([2.1, 5.7, -0.4], [3.1, 0.85, 2.6], C.leaf)
-  s.ball([0.3, 6.1, 1.1], [2.5, 0.7, 2.1], C.leafLight)
+  s.swaying(0.004, () => {
+    s.ball([-1.9, 5.3, 0.2], [2.7, 0.75, 2.3], C.leaf)
+    s.ball([2.1, 5.7, -0.4], [3.1, 0.85, 2.6], C.leaf)
+    s.ball([0.3, 6.1, 1.1], [2.5, 0.7, 2.1], C.leafLight)
+    s.ball([-0.6, 6.4, -0.9], [1.9, 0.55, 1.6], C.leafLight)
+    s.ball([3.4, 5.2, 1.0], [1.6, 0.5, 1.4], C.leaf)
+  })
 }
 
 function quiver(s: Shape) {
@@ -134,7 +153,7 @@ function oryx(s: Shape) {
 
 function pennant(s: Shape, colour: string) {
   s.limb([0, 0, 0], [0, 5.2, 0], 0.09, 0.06, C.pole)
-  s.face([[0, 5.1, 0], [0, 3.9, 0], [2.0, 4.5, 0]], colour)
+  s.swaying(-0.006, () => s.face([[0, 5.1, 0], [0, 3.9, 0], [2.0, 4.5, 0]], colour))
 }
 
 // The dashes of a route of the map, laid on the relief.
@@ -158,11 +177,32 @@ function dashes(s: Shape, points: Spot[]) {
   }
 }
 
-// A gate of the line of defense: two posts, a beam, a plate where its sign is pinned.
+// A gate of the line of defense: two posts on stone feet, a beam, a lantern on each post, and
+// the plate where its sign is pinned.
 function gate(s: Shape) {
-  for (const x of [-1.15, 1.15]) s.limb([x, 0, 0], [x, 2.7, 0], 0.16, 0.13, C.post, 5)
-  s.box([0, 2.8, 0], [2.9, 0.3, 0.34], C.beam)
-  s.limb([0, 2.95, 0], [0, 3.05, 0], 0.62, 0.62, C.pine, 8)
+  for (const x of [-1.15, 1.15]) {
+    s.lathe([x, 0, 0], [[0.34, 0], [0.3, 0.3], [0.2, 0.36]], [C.rock, C.stone], 6)
+    s.limb([x, 0.3, 0], [x, 2.7, 0], 0.15, 0.12, C.post, 5)
+    s.box([x * 1.22, 2.2, 0], [0.2, 0.3, 0.2], C.lamp, 1)
+  }
+  s.box([0, 2.8, 0], [3.1, 0.28, 0.36], C.beam)
+  s.box([0, 3.0, 0], [2.5, 0.12, 0.5], C.post)
+  s.limb([0, 3.06, 0], [0, 3.16, 0], 0.62, 0.62, C.pine, 10)
+}
+
+// A hot-air balloon, as they rise over Sossusvlei at dawn.
+function balloon(s: Shape, stripes: string[]) {
+  s.lathe([0, 3.4, 0], [[0, 9.6], [2.9, 8.9], [4.3, 7], [4.5, 5], [3.3, 2.6], [1.1, 0.5], [0.9, 0]], stripes, 10)
+  s.box([0, 2.1, 0], [1.1, 0.9, 1.1], C.basket)
+  for (const [x, z] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) s.limb([x, 2.5, z], [x * 1.7, 3.5, z * 1.7], 0.025, 0.025, C.pole, 3)
+}
+
+// A bird in the distance: two wings that beat.
+function bird(s: Shape, x: number, y: number, z: number) {
+  s.swinging(2, x, () => {
+    s.face([[x, y, z], [x - 1.5, y, z - 0.5], [x - 0.3, y, z + 0.5]], C.bird)
+    s.face([[x, y, z], [x + 1.5, y, z - 0.5], [x + 0.3, y, z + 0.5]], C.bird)
+  })
 }
 
 // The relay where the requests of the assistants arrive: a mast, a dish, a red light.
@@ -204,10 +244,23 @@ export function scenery(): Shape {
     const [ox, oz] = stage(right, away)
     s.place(onGround([pan[0] + ox, pan[1] + oz]), turn, PAWN * 1.15, () => deadTree(s, lean))
   }
-  for (const [i, [right, away]] of [[-0.62, 0.02], [0.12, -0.42], [0.5, -0.5], [0.86, -0.42], [0.2, 0.2], [-0.4, 0.12], [1.1, 0.05], [-0.9, -0.1]].entries()) {
-    s.place(onGround(stage(right, away)), i, PAWN, () => {
-      for (const [x, z] of [[-0.25, 0], [0, 0.2], [0.25, -0.05], [0.1, -0.2]]) s.limb([x * 0.6, 0, z * 0.6], [x * 1.6, 0.9, z * 1.6], 0.05, 0.01, C.grass, 3)
-    })
+  // Tufts of grass and pebbles all over the plain, thrown by a fixed dice so they never move.
+  let dice = 7
+  const roll = () => (dice = (dice * 16807) % 2147483647) / 2147483647
+  for (let i = 0; i < 150; i++) {
+    const [right, away] = [-1.1 + 2.6 * roll(), -0.55 + 1.6 * roll()]
+    const spot = stage(right, away)
+    const busy = Math.hypot(spot[0], spot[1]) < 0.16 || GATES.some((g) => Math.hypot(g[0] - spot[0], g[1] - spot[1]) < 0.06) || land(spot[0], spot[1])[1] > 0.3
+    if (busy) continue
+    if (i % 4 === 0) {
+      s.place(onGround(spot), roll() * 6, PAWN * (0.5 + roll()), () => s.ball([0, 0.12, 0], [0.5, 0.26, 0.4], roll() > 0.5 ? C.rock : C.stone), false)
+    } else {
+      s.place(onGround(spot), roll() * 6, PAWN * (0.7 + 0.6 * roll()), () =>
+        s.swaying(0.0035, () => {
+          for (const [x, z] of [[-0.25, 0], [0, 0.2], [0.25, -0.05], [0.1, -0.2], [-0.1, -0.15]]) s.limb([x * 0.6, 0, z * 0.6], [x * 1.7, 0.95, z * 1.7], 0.05, 0.01, C.grass, 3)
+        }),
+      )
+    }
   }
   // On the dune, shadows would have to follow the slope: the oryx and the pennants cast none.
   s.place(onGround(ELIM), 0.5, PAWN, () => pennant(s, C.pennant), false)
@@ -224,13 +277,27 @@ export function scenery(): Shape {
 }
 
 // The three that move, each in its own mesh, built around its own feet.
-export function actor(kind: 'explorer' | 'rover' | 'scout' | 'barrier'): Shape {
+export type Actor = 'explorer' | 'rover' | 'scout' | 'barrier' | 'balloon' | 'balloon2' | 'flock'
+
+export function actor(kind: Actor): Shape {
   const s = new Shape()
   // The arm of the barrier, red and white, built from its hinge.
   const arm = () => {
     for (let i = 0; i < 6; i++) s.box([0.3 + i * 0.5, 0, 0], [0.5, 0.2, 0.16], i % 2 ? C.white : C.red)
   }
-  const make = { explorer: () => explorer(s), rover: () => rover(s), scout: () => scout(s), barrier: arm }[kind]
-  s.place([0, 0, 0], 0, kind === 'explorer' ? PAWN * 1.15 : PAWN, make, kind !== 'barrier')
+  const flock = () => {
+    for (const [x, y, z] of [[0, 0, 0], [-2.6, 0.5, -1.8], [2.4, -0.3, -2], [-5, 0.9, -3.9], [4.9, 0.2, -4.2], [-7.6, 1.2, -6], [7.4, 0.6, -6.5]]) bird(s, x, y, z)
+  }
+  const make = {
+    explorer: () => explorer(s),
+    rover: () => rover(s),
+    scout: () => scout(s),
+    barrier: arm,
+    balloon: () => balloon(s, [C.balloonA, C.balloonB]),
+    balloon2: () => balloon(s, [C.balloonC, C.balloonB, C.pennant, C.balloonB]),
+    flock,
+  }[kind]
+  const grounded = kind === 'explorer' || kind === 'rover' || kind === 'scout'
+  s.place([0, 0, 0], 0, kind === 'explorer' ? PAWN * 1.15 : PAWN, make, grounded)
   return s
 }

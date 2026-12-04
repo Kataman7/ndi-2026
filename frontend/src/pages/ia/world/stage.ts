@@ -2,16 +2,16 @@
 // turn. Everything it shows is handed to it (hour, colours, weather, who walks); it owns no
 // data of its own.
 
-import { Camera, Geometry, Mat4, Mesh, Program, Renderer, Transform, Triangle, Vec3 } from 'ogl'
+import { Camera, Geometry, Mat4, Mesh, Program, Renderer, RenderTarget, Transform, Triangle, Vec3 } from 'ogl'
 import type { Shape } from './build'
 import { STOPS } from '../gates'
 import { rgb } from './build'
 import { along, AWAY, RIGHT, ROUTES, SITES, type Spot } from './geo'
 import * as glsl from './glsl'
-import { ELIM, heightAt } from './land'
+import { crests, ELIM, heightAt } from './land'
 import { actor, BARRIER_POST, BARRIER_YAW, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
-import { flight, GATES, onTrack, TONES, type Signal } from './trail'
+import { BARRIER, flight, GATES, onTrack, TONES, type Signal } from './trail'
 
 export type Look = {
   hour: number
@@ -91,7 +91,7 @@ export function cast(seconds: number, walking: boolean) {
   const trail = ROUTES['dune-trail']
   const round = (seconds / 90) % 1
   const out = round < 0.5
-  const part = walking ? 0.09 + 0.36 * (1 - Math.abs(2 * round - 1)) : 0 // out of the camp, up the trail, and back
+  const part = walking ? 0.14 + 0.32 * (1 - Math.abs(2 * round - 1)) : 0 // out of the camp, up the trail, and back
   const lead = along(trail, part)
   const follow = along(trail, Math.max(0, part - (out ? 0.06 : -0.06)))
   const sign = out ? 1 : -1
@@ -108,7 +108,24 @@ export function cast(seconds: number, walking: boolean) {
   }
 }
 
-const LAMPS = { camp: [0.093, 0.032, 0.014], rover: 0.078, scout: 0.06 }
+const LAMPS = { camp: [0.093, 0.032, 0.014], fire: [0.097, 0.02, -0.103], rover: 0.078, scout: 0.06 }
+const SPRITES = 200 // lights, trails, rings and sparks drawn at once
+const SHARPER = 1.2 // the picture is drawn a little larger than the screen, then brought down: smoother edges
+const SOFT_PX = 3 // how much the miniature lens softens what is far from its subject
+// The eye arrives from the sky and comes down to its place.
+const ARRIVAL = { eye: [3, 3.3, -2.5], target: HOME.target, shift: 0, clear: 0.5 }
+
+// Where the balloons hang and the birds wheel, and at what hours of the day.
+const dawn = (hour: number) => Math.min(1, Math.max(0, (hour - 5.2) / 0.6)) * Math.min(1, Math.max(0, (11 - hour) / 0.8))
+const daylight = (hour: number) => Math.min(1, Math.max(0, (hour - 6.2) / 0.5)) * Math.min(1, Math.max(0, (18.6 - hour) / 0.5))
+export function aloft(seconds: number, hour: number) {
+  const a = seconds * 0.11
+  return {
+    balloon: { at: [-3.46 + 0.06 * Math.sin(seconds * 0.05), 0.72 + 0.03 * Math.sin(seconds * 0.3), 1.05], size: 0.75 * dawn(hour) },
+    balloon2: { at: [-6.5, 0.95 + 0.04 * Math.sin(seconds * 0.23 + 2), -0.2 + 0.08 * Math.sin(seconds * 0.04)], size: 0.7 * dawn(hour) },
+    flock: { at: [-1 + 0.9 * Math.cos(a), 0.42 + 0.04 * Math.sin(seconds * 0.5), 0.8 + 0.9 * Math.sin(a)], yaw: -a, size: 0.5 * daylight(hour) },
+  }
+}
 // Seen from the sky, north up like the mission map: the camp, both destinations, the routes.
 export function fromTheSky(wide: boolean) {
   const x = (SITES.dune[0] + SITES.canyon[0]) / 2
@@ -146,16 +163,22 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   if (!insist && /swiftshader|llvmpipe|software/i.test(card)) throw new Error('no graphics card')
   const camera = new Camera(gl, { fov: HOME.fov, near: 0.02, far: 60 })
   const scene = new Transform()
+  const picture = new RenderTarget(gl, { width: 2, height: 2 }) // the scene, before the lens
+  const shine = new RenderTarget(gl, { width: 2, height: 2, depth: false }) // its glow and its rays
 
-  // One set of values for every shader: the light, the colours of the hour, the weather.
+  // One set of values for every shader: the light, the colours of the hour, the weather, the lens.
   const tone = () => ({ value: [0, 0, 0] as number[] })
+  const dial = (value = 0) => ({ value })
   const u = {
     uLight: tone(), uLit: tone(), uShade: tone(), uSand: tone(), uPan: tone(), uHaze: tone(), uSun: tone(), uTint: tone(), uStreak: tone(),
     uTop: tone(), uMid: tone(), uLow: tone(), uFar: tone(), uDisc: tone(), uEye: { value: camera.position as unknown as number[] },
-    uUnproject: { value: new Mat4() }, uFrame: { value: [0, 0] }, uSteps: { value: 10 }, uHeight: { value: 1 }, uNight: { value: 0 },
-    uMoon: { value: 0 }, uSpan: { value: 0.2 }, uTime: { value: 0 }, uStorm: { value: 0 }, uWind: { value: 0 }, uClear: { value: 0 },
+    uUnproject: { value: new Mat4() }, uFrame: { value: [0, 0] }, uSteps: dial(10), uHeight: dial(1), uNight: dial(), uMoon: dial(),
+    uSpan: dial(0.2), uTime: dial(), uStorm: dial(), uWind: dial(), uClear: dial(), uGait: dial(), uPx: dial(1),
+    tScene: { value: picture.texture }, tGlow: { value: shine.texture }, uSunAt: { value: [0.7, 0.7] }, uTexel: { value: [0, 0] },
+    uRays: dial(), uFocus: dial(0.25), uBlur: dial(), uHeat: dial(), uHorizon: dial(0.6),
   }
   const program = (vertex: string, fragment: string, more: object = {}) => new Program(gl, { vertex, fragment, uniforms: u, cullFace: false, ...more })
+  const veil = { transparent: true, depthWrite: false }
 
   const backdrop = new Mesh(gl, {
     geometry: new Triangle(gl),
@@ -175,18 +198,15 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
 
   // The pieces, and their shadows: the same mesh drawn flat on the ground, kept only where it darkens.
   const solid = program(glsl.PIECE_VERTEX, glsl.PIECE_FRAGMENT)
-  const shadow = program(glsl.SHADOW_VERTEX, glsl.SHADOW_FRAGMENT, { transparent: true, depthWrite: false })
-  shadow.setBlendFunc(gl.ONE, gl.ONE)
+  const shadow = program(glsl.SHADOW_VERTEX, glsl.SHADOW_FRAGMENT, veil)
   const darkest = (gl as unknown as WebGL2RenderingContext).MIN
+  shadow.setBlendFunc(gl.ONE, gl.ONE)
   shadow.setBlendEquation(darkest, darkest)
   const stand = (shape: Shape) => {
+    const column = (size: number, data: number[]) => ({ size, data: new Float32Array(data) })
     const geometry = new Geometry(gl, {
-      position: { size: 3, data: new Float32Array(shape.position) },
-      normal: { size: 3, data: new Float32Array(shape.normal) },
-      colour: { size: 3, data: new Float32Array(shape.colour) },
-      glow: { size: 1, data: new Float32Array(shape.glow) },
-      ground: { size: 1, data: new Float32Array(shape.ground) },
-      shade: { size: 1, data: new Float32Array(shape.shade) },
+      position: column(3, shape.position), normal: column(3, shape.normal), colour: column(3, shape.colour), glow: column(1, shape.glow),
+      ground: column(1, shape.ground), shade: column(1, shape.shade), wave: column(1, shape.wave), joint: column(2, shape.joint),
     })
     const node = new Transform()
     new Mesh(gl, { geometry, program: solid, frustumCulled: false }).setParent(node)
@@ -196,16 +216,39 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   }
   stand(scenery())
   const actors = { explorer: stand(actor('explorer')), rover: stand(actor('rover')), scout: stand(actor('scout')) }
+  const flyers = { balloon: stand(actor('balloon')), balloon2: stand(actor('balloon2')), flock: stand(actor('flock')) }
   const arm = stand(actor('barrier'))
   arm.position.set(BARRIER_POST[0], heightAt(BARRIER_POST[0], BARRIER_POST[1]) + 0.043, BARRIER_POST[1])
   arm.rotation.y = BARRIER_YAW
 
-  // Lamps at night: the lantern of the camp and its pool of light, the beacons of the robots.
+  // Sand blown off the crests: every grain's whole flight is worked out by the graphics card.
+  const lines = crests()
+  const grains = new Float32Array(lines.length * 3)
+  const seeds = new Float32Array(lines.length * 4)
+  let dice = 11
+  const roll = () => (dice = (dice * 16807) % 2147483647) / 2147483647
+  lines.forEach(([x, z], i) => {
+    grains.set([x, heightAt(x, z) + 0.003, z], i * 3)
+    seeds.set([roll(), roll(), 0.08 + 0.2 * roll(), 0.4 + roll()], i * 4)
+  })
+  const drift = new Mesh(gl, {
+    mode: gl.POINTS,
+    geometry: new Geometry(gl, { position: { size: 3, data: grains }, seed: { size: 4, data: seeds } }),
+    program: program(glsl.DRIFT_VERTEX, glsl.DRIFT_FRAGMENT, veil),
+    frustumCulled: false,
+    renderOrder: 1,
+  })
+  drift.program.setBlendFunc(gl.SRC_ALPHA, gl.ONE, gl.ZERO, gl.ONE)
+  drift.setParent(scene)
+
+  // Lamps at night: the campfire and its pool of light, the lantern, the robots, the gates.
   const lamps = [
-    { tint: [1, 0.72, 0.36], size: 0.14 },
-    { tint: [0.8, 0.5, 0.2], size: -0.3 },
+    { tint: [1, 0.6, 0.25], size: 0.13 },
+    { tint: [0.85, 0.48, 0.18], size: -0.3 },
+    { tint: [1, 0.78, 0.45], size: 0.05 },
     { tint: [0.35, 1, 0.6], size: 0.035 },
     { tint: [0.55, 0.85, 1], size: 0.04 },
+    ...GATES.slice(1, -1).map(() => ({ tint: [1, 0.74, 0.4], size: 0.045 })),
   ]
   const corners = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]
   const lampAt = new Float32Array(lamps.length * 18)
@@ -214,45 +257,56 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     corner: { size: 2, data: new Float32Array(lamps.flatMap(() => corners)) },
     look: { size: 4, data: new Float32Array(lamps.flatMap(({ tint, size }) => Array.from({ length: 6 }, () => [...tint, size]).flat())) },
   })
-  const glowing = program(glsl.HALO_VERTEX, glsl.HALO_FRAGMENT, { transparent: true, depthWrite: false })
+  const glowing = program(glsl.HALO_VERTEX, glsl.HALO_FRAGMENT, veil)
   glowing.setBlendFunc(gl.ONE, gl.ONE)
   new Mesh(gl, { geometry: halos, program: glowing, frustumCulled: false, renderOrder: 2 }).setParent(scene)
   const light = (i: number, x: number, y: number, z: number) => {
     for (let k = 0; k < 6; k++) lampAt.set([x, y, z], i * 18 + k * 3)
   }
+  const [fx, fy, fz] = LAMPS.fire
+  light(0, fx, fy + 0.012, fz)
+  light(1, fx, 0.004, fz)
+  light(2, LAMPS.camp[0], LAMPS.camp[1], LAMPS.camp[2])
+  GATES.slice(1, -1).forEach(([x, z], i) => light(5 + i, x, heightAt(x, z) + 0.068, z))
 
-  // Requests on the track, and the flash of each checkpoint.
-  const orbCount = FLIGHTS + GATES.length
-  const orbAt = new Float32Array(orbCount * 18)
-  const orbLook = new Float32Array(orbCount * 24)
-  const orbFade = new Float32Array(orbCount * 6)
-  const orbs = new Geometry(gl, {
-    position: { size: 3, data: orbAt },
-    corner: { size: 2, data: new Float32Array(Array.from({ length: orbCount }, () => corners).flat()) },
-    look: { size: 4, data: orbLook },
-    fade: { size: 1, data: orbFade },
+  // Everything that flashes on the track: the requests and their trails, the rings and the
+  // sparks at the gates, the sparks of the fire.
+  const spriteAt = new Float32Array(SPRITES * 18)
+  const spriteLook = new Float32Array(SPRITES * 24)
+  const spriteFade = new Float32Array(SPRITES * 6)
+  const spriteKind = new Float32Array(SPRITES * 6)
+  const sprites = new Geometry(gl, {
+    position: { size: 3, data: spriteAt },
+    corner: { size: 2, data: new Float32Array(Array.from({ length: SPRITES }, () => corners).flat()) },
+    look: { size: 4, data: spriteLook },
+    fade: { size: 1, data: spriteFade },
+    kind: { size: 1, data: spriteKind },
   })
-  new Mesh(gl, {
-    geometry: orbs,
-    program: program(glsl.ORB_VERTEX, glsl.ORB_FRAGMENT, { transparent: true, depthWrite: false }),
-    frustumCulled: false,
-    renderOrder: 3,
-  }).setParent(scene)
-  const orb = (i: number, at: number[], tint: number[], size: number, fade: number) => {
+  const flashing = program(glsl.ORB_VERTEX, glsl.ORB_FRAGMENT, veil)
+  flashing.setBlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  new Mesh(gl, { geometry: sprites, program: flashing, frustumCulled: false, renderOrder: 3 }).setParent(scene)
+  let used = 0
+  const sprite = (at: number[], tint: number[], size: number, fade: number, ring = 0) => {
+    if (used >= SPRITES) return
     for (let k = 0; k < 6; k++) {
-      orbAt.set(at, i * 18 + k * 3)
-      orbLook.set([...tint, size], i * 24 + k * 4)
-      orbFade[i * 6 + k] = fade
+      spriteAt.set(at, used * 18 + k * 3)
+      spriteLook.set([...tint, size], used * 24 + k * 4)
+      spriteFade[used * 6 + k] = fade
+      spriteKind[used * 6 + k] = ring
     }
+    used++
   }
   const flights: { request: Signal; born: number }[] = []
   let slot = 0 // when the next request may leave the relay
 
-  new Mesh(gl, {
-    geometry: new Triangle(gl),
-    program: program(glsl.SKY_VERTEX, glsl.DUST_FRAGMENT, { transparent: true, depthTest: false, depthWrite: false }),
-    frustumCulled: false,
-  }).setParent(scene)
+  const dust = program(glsl.SKY_VERTEX, glsl.DUST_FRAGMENT, { ...veil, depthTest: false })
+  dust.setBlendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE)
+  new Mesh(gl, { geometry: new Triangle(gl), program: dust, frustumCulled: false }).setParent(scene)
+
+  // The lens: two more passes over the finished picture.
+  const pass = (fragment: string) => new Mesh(gl, { geometry: new Triangle(gl), program: program(glsl.LENS_VERTEX, fragment, { depthTest: false, depthWrite: false }), frustumCulled: false })
+  const rays = pass(glsl.RAYS_FRAGMENT)
+  const lens = pass(glsl.LENS_FRAGMENT)
 
   let look: Look | null = null
   let width = 1
@@ -261,6 +315,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   let asleep = false
   let frame = 0
   let last = 0
+  let born = -1 // when the eye arrived
   let painted = -1000
   let storm = 0
   let closed = 0 // 0 when the barrier is up, 1 when it is down
@@ -268,10 +323,10 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   let above = false
   let stubborn = insist
   let slow = 0 // slow pictures in a row
-  let lean = false // the lighter model: no shadows cast by the dunes, fewer pixels
+  let lean = false // the lighter model: no shadows cast by the dunes, no lens, no blown sand, fewer pixels
   const angle = { goal: 0, sway: 0 }
   const lift = { goal: 0 }
-  const pose = { eye: [...HOME.eye], target: [...HOME.target], shift: 0, clear: 0 }
+  const pose = { eye: [...ARRIVAL.eye], target: [...ARRIVAL.target], shift: ARRIVAL.shift, clear: ARRIVAL.clear }
   const span = { left: 0, right: 0 } // bearings of the sun's course across the frame
   const probe = new Vec3()
   const pins = Object.fromEntries(PIN_IDS.map((id) => [id, { x: 0, y: 0, seen: false }])) as Pins
@@ -326,6 +381,43 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     spot.seen = probe.z < 1 && Math.abs(probe.x) < 1.02 && Math.abs(probe.y) < 1.02
   }
 
+  // The requests in the air, with their trails; the ring and the sparks where each one ends.
+  const track = (seconds: number) => {
+    const flashes = GATES.map(() => ({ power: 0, tint: [0, 0, 0] }))
+    const over = (part: number, height: number) => {
+      const [x, z] = onTrack(part)
+      return [x, heightAt(x, z) + height, z]
+    }
+    flights.forEach((one, n) => {
+      const age = seconds - one.born
+      if (age < 0) return
+      const { part, fade, flash } = flight(one.request, age)
+      const tint = rgb(TONES[one.request.tone])
+      for (let k = 0; k < 7; k++) {
+        const behind = part - k * 0.085
+        if (behind >= 0 && (k === 0 || flash === 0)) sprite(over(behind, 0.04), tint, 0.03 * (1 - k / 8), fade * (1 - k / 7) ** 1.6)
+      }
+      const end = one.request.cut ? 0 : one.request.end
+      if (flash > 0) {
+        const where = one.request.cut ? BARRIER : one.request.tone === 'blocked' ? Math.max(0.2, end - 0.1) : end
+        sprite(over(where, 0.006), tint, 0.025 + 0.16 * (1 - flash), flash * 0.9, 1)
+        if (one.request.tone === 'blocked') {
+          const [x, y, z] = over(where, 0.045)
+          for (let k = 0; k < 9; k++) {
+            const turn = k * 2.4 + n
+            const out = (0.02 + 0.05 * ((k * 7) % 5) * 0.2) * (1 - flash) * 1.4
+            sprite([x + Math.cos(turn) * out, y + 0.05 * (1 - flash) - 0.07 * (1 - flash) ** 2 + 0.01 * (k % 3), z + Math.sin(turn) * out], tint, 0.007, flash)
+          }
+        }
+        if (flash > flashes[end].power) Object.assign(flashes[end], { power: flash, tint })
+      }
+      const warned = one.request.flagged === undefined ? null : flashes[one.request.flagged]
+      const close = 1 - Math.min(1, Math.abs(part - (one.request.flagged ?? 0)) / 0.6)
+      if (warned && close > warned.power) Object.assign(warned, { power: close, tint: rgb(TONES.flagged) })
+    })
+    GATES.forEach(([x, z], i) => sprite([x, heightAt(x, z) + 0.1, z], flashes[i].tint, 0.05 + 0.07 * flashes[i].power, flashes[i].power * 0.85))
+  }
+
   const paint = (time: number) => {
     if (!look) return
     const { colours } = look
@@ -338,6 +430,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     const ratio = lit.map((v, i) => Math.min(1.1, v / NOON_LIT[i]))
     const grey = (ratio[0] + ratio[1] + ratio[2]) / 3
     const disc = direction(bearing, discElevation(climb))
+    const seconds = time / 1000
 
     u.uTop.value = pick('--sky-top')
     u.uMid.value = pick('--sky-mid')
@@ -348,7 +441,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     u.uDisc.value = disc
     u.uNight.value = look.night
     u.uMoon.value = body === 'lune' ? 1 : 0
-    u.uTime.value = time / 1000
+    u.uTime.value = seconds
     u.uLight.value = direction(middle + (bearing - middle) * SWING, lightElevation(climb))
     u.uLit.value = lit
     u.uShade.value = pick('--shade')
@@ -356,57 +449,53 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     u.uPan.value = pick('--pan')
     u.uStreak.value = pick('--streak')
     u.uTint.value = ratio.map((v) => grey + (v - grey) * 0.6)
-    u.uHeight.value = height * renderer.dpr
     u.uStorm.value = storm
     u.uWind.value = Math.min(1, look.wind / 60)
     u.uClear.value = pose.clear
+    u.uGait.value = look.walking ? 1 : 0
 
-    const seconds = time / 1000
     const places = cast(seconds, look.walking)
     for (const who of ['explorer', 'rover', 'scout'] as const) {
       const { at, yaw, hop } = places[who]
       actors[who].position.set(at[0], heightAt(at[0], at[1]) + hop, at[1])
       actors[who].rotation.y = yaw
     }
-    const [lx, ly, lz] = LAMPS.camp
-    light(0, lx, ly, lz)
-    light(1, lx, 0.004, lz)
-    light(2, actors.rover.position.x, actors.rover.position.y + LAMPS.rover, actors.rover.position.z)
-    light(3, actors.scout.position.x, actors.scout.position.y + LAMPS.scout, actors.scout.position.z)
+    const sky = aloft(seconds, look.hour)
+    for (const who of ['balloon', 'balloon2', 'flock'] as const) {
+      const { at, size } = sky[who]
+      flyers[who].position.set(at[0], at[1], at[2])
+      flyers[who].scale.set(size)
+      flyers[who].visible = size > 0.01
+    }
+    flyers.flock.rotation.y = sky.flock.yaw
+    light(3, actors.rover.position.x, actors.rover.position.y + LAMPS.rover, actors.rover.position.z)
+    light(4, actors.scout.position.x, actors.scout.position.y + LAMPS.scout, actors.scout.position.z)
     halos.attributes.position.needsUpdate = true
 
     // The barrier comes down when a person cuts the link.
     arm.rotation.z = 1.35 * (1 - closed)
 
-    // Each request in the air, then the flash of each checkpoint it reached.
-    const flashes = GATES.map(() => ({ power: 0, tint: [0, 0, 0] }))
-    for (let i = 0; i < FLIGHTS; i++) {
-      const one = flights[i]
-      const age = one ? seconds - one.born : -1
-      if (!one || age < 0) {
-        orb(i, [0, 0, 0], [0, 0, 0], 0, 0)
-        continue
-      }
-      const { part, fade, flash } = flight(one.request, age)
-      const [x, z] = onTrack(part)
-      const tint = rgb(TONES[one.request.tone])
-      orb(i, [x, heightAt(x, z) + 0.04, z], tint, 0.03, fade)
-      const gate = flashes[one.request.cut ? 0 : one.request.end]
-      if (flash > gate.power) Object.assign(gate, { power: flash, tint })
-      const warned = one.request.flagged === undefined ? null : flashes[one.request.flagged]
-      const near = 1 - Math.min(1, Math.abs(part - (one.request.flagged ?? 0)) / 0.6)
-      if (warned && near > warned.power) Object.assign(warned, { power: near, tint: rgb(TONES.flagged) })
+    const before = used
+    used = 0
+    track(seconds)
+    // Sparks rise from the campfire at night.
+    for (let k = 0; k < 10 && look.night > 0.05; k++) {
+      const rise = (seconds * 0.45 + k / 10) % 1
+      sprite([fx + 0.012 * Math.sin(k * 7 + seconds * 2), fy + 0.02 + 0.1 * rise, fz + 0.012 * Math.cos(k * 5 + seconds * 1.7)], [1, 0.62, 0.25], 0.0045 * (1 - rise), look.night * (1 - rise))
     }
-    GATES.forEach(([x, z], i) => orb(FLIGHTS + i, [x, heightAt(x, z) + 0.1, z], flashes[i].tint, 0.05 + 0.07 * flashes[i].power, flashes[i].power * 0.85))
-    orbs.attributes.position.needsUpdate = true
-    orbs.attributes.look.needsUpdate = true
-    orbs.attributes.fade.needsUpdate = true
+    const shown = used
+    while (used < before) sprite([0, 0, 0], [0, 0, 0], 0, 0) // put out what shone in the last picture
+    used = shown
+    sprites.attributes.position.needsUpdate = true
+    sprites.attributes.look.needsUpdate = true
+    sprites.attributes.fade.needsUpdate = true
+    sprites.attributes.kind.needsUpdate = true
 
     aim(pose)
     u.uUnproject.value.inverse(camera.projectionViewMatrix)
-    renderer.render({ scene, camera })
 
-    // Tell the page where things are, so it can pin a label on them and offer the sun to grab.
+    // Where things are on the page: the labels are pinned there, the sun can be grabbed there,
+    // and the lens is told where its subject and the sun stand.
     const eye = camera.position
     pin('sun', eye.x + disc[0] * 20, eye.y + disc[1] * 20, eye.z + disc[2] * 20)
     pin('camp', SPOTS.tent[0], 0.11, SPOTS.tent[1])
@@ -417,15 +506,43 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     pin('scout', actors.scout.position.x, actors.scout.position.y + 0.085, actors.scout.position.z)
     STOPS.forEach((stop, i) => {
       const [x, z] = GATES[i]
-      pin(`stop-${stop.id}`, x, heightAt(x, z) + (i === 0 ? 0.165 : i === STOPS.length - 1 ? 0.15 : 0.118), z)
+      pin(`stop-${stop.id}`, x, heightAt(x, z) + (i === 0 ? 0.165 : i === STOPS.length - 1 ? 0.15 : 0.125), z)
     })
     onPins(pins)
+
+    if (lean) {
+      u.uHeight.value = height * renderer.dpr
+      return renderer.render({ scene, camera })
+    }
+    const subject = focused === null ? pins.camp : pins[`stop-${STOPS[focused].id}`]
+    const sun = pins.sun
+    const off = Math.max(Math.abs(sun.x / width - 0.5), Math.abs(sun.y / height - 0.5)) * 2
+    probe.set(eye.x + (pose.target[0] - eye.x) * 30, 0, eye.z + (pose.target[2] - eye.z) * 30)
+    camera.project(probe)
+    u.uHorizon.value = probe.y * 0.5 + 0.5
+    u.uFocus.value += (1 - (subject.y + 30) / height - u.uFocus.value) * 0.2
+    u.uBlur.value = SOFT_PX * renderer.dpr * SHARPER * (1 - pose.clear)
+    u.uHeat.value = climb * (1 - look.night) * (body === 'soleil' ? 1 : 0) * (1 - pose.clear)
+    u.uSunAt.value = [sun.x / width, 1 - sun.y / height]
+    u.uRays.value = (body === 'soleil' ? 1 : 0.4) * Math.min(1, Math.max(0, (1.9 - off) / 0.7)) * (1 - pose.clear)
+    u.uHeight.value = picture.height
+    u.uPx.value = picture.height / (2 * Math.tan((camera.fov * Math.PI) / 360))
+    u.uTexel.value = [1 / picture.width, 1 / picture.height]
+    renderer.render({ scene, camera, target: picture })
+    renderer.render({ scene: rays, target: shine })
+    renderer.render({ scene: lens })
   }
 
   const size = () => {
     const budget = Math.sqrt((lean ? PIXELS / 2 : PIXELS) / (width * height))
     renderer.dpr = Math.min(window.devicePixelRatio || 1, lean ? 1 : 1.5, budget)
     renderer.setSize(width, height)
+    const [w, h] = [Math.ceil(width * renderer.dpr), Math.ceil(height * renderer.dpr)]
+    picture.setSize(Math.ceil(w * SHARPER), Math.ceil(h * SHARPER))
+    shine.setSize(Math.ceil(w / 2), Math.ceil(h / 2))
+    u.tScene.value = picture.texture
+    u.tGlow.value = shine.texture
+    drift.visible = !lean
     frameCamera()
     dirty = true
   }
@@ -433,8 +550,9 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   const tick = (time: number) => {
     frame = requestAnimationFrame(tick)
     if (asleep) return
+    if (born < 0) born = time
     const since = (time - last) / 1000
-    const dt = Math.min(0.1, since)
+    const dt = Math.min(1, since) // after a long pause, the eye and the weather catch up in one step
     last = time
     // Too slow? First a lighter model; if that is not enough, the page goes back to the drawing.
     slow = since > SLOW_S && since < 1.5 ? slow + 1 : Math.max(0, slow - 1)
@@ -445,9 +563,10 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
       u.uSteps.value = 0
       size()
     }
-    // The eye glides to where it is wanted: home, turned by a person, or close to a checkpoint.
+    // The eye glides to where it is wanted: home, turned by a person, close to a checkpoint, or
+    // up in the sky. On arrival it comes down slowly.
     const goal = wanted()
-    const ease = 1 - Math.exp(-dt * 4.5)
+    const ease = 1 - Math.exp(-dt * (time - born < 2600 ? 1.7 : 4.5))
     let gap = 0
     for (const part of ['eye', 'target'] as const) {
       for (let i = 0; i < 3; i++) {

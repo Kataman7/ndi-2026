@@ -82,7 +82,7 @@
 
 /* ───────── Hero: the scene, the title in the sky, a glass instrument card ───────── */
 .ia-hero {
-  position: relative; display: flex; flex-direction: column; min-height: 620px; overflow: hidden;
+  position: relative; display: flex; flex-direction: column; min-height: clamp(620px, 78vh, 820px); overflow: hidden;
   margin: 0 calc(-1 * var(--gutter)); background: var(--sky-mid); color: var(--hero-ink);
 }
 .world { position: absolute; inset: 0; }
@@ -114,7 +114,17 @@
   position: absolute; left: 0; bottom: 6px; transform: translateX(-50%); padding: 3px 7px; border-radius: 6px; white-space: nowrap;
   background: #faf8f1; color: #183329; font: 750 11px/1.25 'Manrope Variable', system-ui, sans-serif; box-shadow: 0 1px 6px #142b24a0;
 }
+.pin b i { margin-left: 6px; padding-left: 6px; border-left: 1px solid #18332940; font-style: normal; font-weight: 650; color: #52685c; }
+.pin-scout b i { color: #804807; border-color: #80480740; }
 .pin-summit b, .pin-canyon b { background: #145ee8; color: #fff; }
+/* What the checkpoint in view does, said on the scene itself */
+.scene-caption {
+  position: absolute; z-index: 2; left: 50%; bottom: 1.4rem; translate: -50% 0; width: max-content; max-width: min(44rem, 90%); margin: 0;
+  padding: .6rem 1.1rem; border-radius: 12px; background: #faf8f1f0; color: #183329; box-shadow: 0 10px 30px -12px #000a;
+  font-size: 1rem; text-align: center; pointer-events: none; animation: caption-in .45s ease-out both;
+}
+.scene-caption strong { margin-right: .6rem; padding-right: .6rem; border-right: 2px solid #103d2c; font-weight: 850; color: #103d2c; }
+@keyframes caption-in { from { opacity: 0; translate: -50% 8px; } }
 .pin-scout b { background: #fae5bb; color: #804807; }
 /* The sign of each checkpoint, pinned on its gate: click it to fly there */
 .ia-room button.pin-stop {
@@ -160,6 +170,7 @@
   width: 20px; height: 20px; border-radius: 50%; background: var(--sun);
   border: 3px solid #fffaf0; box-shadow: 0 0 0 1px #0003, 0 3px 8px #0007; cursor: grab;
 }
+.ia-room button.tour { grid-column: 1 / -1; justify-self: start; min-height: 36px; padding: .2rem .95rem; font-size: .85rem; }
 .ia-room button.lapse { min-height: 36px; padding: .2rem .85rem; font-size: .85rem; background: var(--chip); border-color: transparent; color: inherit; white-space: nowrap; }
 
 /* ───────── The scene ───────── */

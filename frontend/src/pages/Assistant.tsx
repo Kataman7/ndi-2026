@@ -161,6 +161,7 @@ function useNamibHour(serverTime: string | undefined): number {
 }
 
 const NO_EVENTS: McpEvent[] = []
+const TOUR_MS = 3600
 
 // The scene's clock can be taken in hand: drag the sun, move the slider, or play a whole day.
 function useSceneClock(real: number) {
@@ -188,7 +189,7 @@ function useSceneClock(real: number) {
 }
 
 // « IA qu'à demander »: every assistant request crosses the line of defense, in plain sight.
-export function Assistant() {
+export function Assistant({ tourMs = TOUR_MS }: { tourMs?: number }) {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
   const { data: info, refresh: refreshInfo } = usePoll(api.mcpInfo, 5000)
   const { data: snap } = usePoll(api.cockpit, 10_000)
@@ -196,6 +197,31 @@ export function Assistant() {
   const clock = useSceneClock(useNamibHour(snap?.time))
   const { hour } = clock
   const [focus, setFocus] = useState<StopId | null>(null)
+  // The guided tour stops at each checkpoint in turn, a few seconds each, then goes home.
+  const [touring, setTouring] = useState(false)
+  const nextStop = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const endTour = () => {
+    clearTimeout(nextStop.current)
+    setTouring(false)
+  }
+  const visit = (i: number) => {
+    setFocus(STOPS[i]?.id ?? null)
+    if (i >= STOPS.length) return endTour()
+    nextStop.current = setTimeout(() => visit(i + 1), tourMs)
+  }
+  const toggleTour = () => {
+    if (touring) {
+      endTour()
+      return setFocus(null)
+    }
+    setTouring(true)
+    visit(0)
+  }
+  useEffect(() => () => clearTimeout(nextStop.current), [])
+  const choose = (stop: StopId | null) => {
+    endTour() // a person takes over
+    setFocus(stop)
+  }
   const hero = useRef<HTMLElement>(null)
   const drag = useRef<{ x: number; hour: number } | null>(null)
   const colours = useMemo(() => palette(hour), [hour])
@@ -238,7 +264,7 @@ export function Assistant() {
           events={feed?.events ?? NO_EVENTS}
           cut={info?.link_active === false}
           selected={focus}
-          onSelect={setFocus}
+          onSelect={choose}
         />
         <div className="ia-hero-text">
           <h1>Liaison IA</h1>
@@ -270,6 +296,9 @@ export function Assistant() {
               <button type="button" className="ghost lapse" aria-pressed={clock.free} onClick={clock.toggle}>
                 {clock.free ? 'Revenir à l’heure réelle' : 'Voir 24 h en 20 s'}
               </button>
+              <button type="button" className="tour" aria-pressed={touring} onClick={toggleTour}>
+                {touring ? 'Arrêter la visite' : 'Visite guidée des 7 contrôles'}
+              </button>
             </div>
           </div>
         </div>
@@ -286,7 +315,7 @@ export function Assistant() {
           byOutcome={feed?.by_outcome ?? {}}
           cut={info?.link_active === false}
           selected={focus}
-          onSelect={setFocus}
+          onSelect={choose}
         />
       </div>
 

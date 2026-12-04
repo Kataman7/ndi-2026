@@ -98,7 +98,7 @@ describe('the scene at the top of the IA page', () => {
     const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent)
     expect(pressed()).toEqual(['Relief'])
     await gpu.settle()
-    for (let i = 0; i < 80; i++) gpu.frame(40)
+    for (let i = 0; i < 220; i++) gpu.frame(40)
     const home = camp.style.transform
 
     fireEvent.click(screen.getByRole('button', { name: 'Vu du ciel' }))
@@ -106,7 +106,7 @@ describe('the scene at the top of the IA page', () => {
     expect(screen.getByRole('link', { name: 'Ouvrir la carte de mission' }).getAttribute('href')).toBe('#/map')
     expect(container.querySelector('.world.is-sky')).toBeTruthy()
     await gpu.settle()
-    for (let i = 0; i < 80; i++) gpu.frame(40)
+    for (let i = 0; i < 220; i++) gpu.frame(40)
     expect(camp.style.transform).not.toBe(home) // the eye went up
     expect(localStorage.getItem('namib.ia.vue')).toBe('ciel')
 
@@ -137,25 +137,30 @@ describe('the scene at the top of the IA page', () => {
     gpu.frame()
     expect(painted()).toBe(1)
     expect(gpu.draws[0]).toBe('arrays') // the sky first
-    expect(gpu.draws.length).toBeGreaterThan(8) // then the ground, the pieces, their shadows, the lamps, the wind
+    expect(gpu.draws.length).toBeGreaterThan(12) // then the ground, the pieces, their shadows, the lamps, the sand, the lens
 
     for (const id of ['camp', 'summit', 'canyon', 'explorer', 'rover', 'scout']) {
       expect((container.querySelector(`.pin-${id}`) as HTMLElement).style.transform).toMatch(/^translate\(/)
     }
     expect(container.querySelector('.pin-camp')?.textContent).toBe('Camp de base')
+    expect(container.querySelector('.pin-explorer')?.textContent).toMatch(/^Explorateur\d+ bpm$/) // a live reading from the cockpit
+    expect(container.querySelector('.pin-scout')?.textContent).toMatch(/^CH2019\d+ %$/)
     expect((container.querySelector('.sun-handle') as HTMLElement).style.transform).toMatch(/^translate\(/)
 
-    // The pieces move: a new picture about thirty times a second, not more.
+    // Once the eye has come down from the sky, the pieces move: a new picture about thirty
+    // times a second, not more.
+    for (let i = 0; i < 220; i++) gpu.frame(40)
+    const before = painted()
     gpu.frame(10)
-    expect(painted()).toBe(1)
+    expect(painted()).toBe(before)
     gpu.frame(40)
-    expect(painted()).toBe(2)
+    expect(painted()).toBe(before + 1)
 
     // A new hour repaints at once.
     rerender(<World {...look(23)} snap={{ ...snapshot, vitals: { ...snapshot.vitals, activity: 'marche' } }} />)
     await gpu.settle()
     gpu.frame(1)
-    expect(painted()).toBe(3)
+    expect(painted()).toBe(before + 2)
   })
 
   it('turns when a person drags the ground, and sways with the pointer', async () => {
@@ -167,7 +172,7 @@ describe('the scene at the top of the IA page', () => {
     box.getBoundingClientRect = () => ({ left: 0, width: 1000 }) as DOMRect
     const camp = container.querySelector('.pin-camp') as HTMLElement
     const glide = () => {
-      for (let i = 0; i < 80; i++) gpu.frame(40) // long enough for the eye to come to rest
+      for (let i = 0; i < 220; i++) gpu.frame(40) // long enough for the eye to come to rest
       return camp.style.transform
     }
     await gpu.settle()
@@ -221,10 +226,11 @@ describe('the scene at the top of the IA page', () => {
     const { container, rerender } = render(<World {...look(13)} snap={snapshot} onSelect={chosen} />)
     await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
     await gpu.settle()
-    gpu.frame()
+    for (let i = 0; i < 220; i++) gpu.frame(40)
     const sign = container.querySelector('[data-pin="stop-cle"]') as HTMLElement
     expect(sign.getAttribute('tabindex')).toBe('-1') // the keyboard path is the trail below the scene
     const home = sign.style.transform
+    expect(container.querySelector('.scene-caption')).toBeNull()
 
     fireEvent.click(sign)
     expect(chosen).toHaveBeenLastCalledWith('cle')
@@ -232,6 +238,7 @@ describe('the scene at the top of the IA page', () => {
     await gpu.settle()
     for (let i = 0; i < 60; i++) gpu.frame(40)
     expect(sign.className).toContain('is-open')
+    expect(container.querySelector('.scene-caption')?.textContent).toBe('Cléclé valide, et clé opérateur pour proposer')
     expect(sign.style.transform).not.toBe(home) // the eye has moved: the sign is elsewhere on screen
     fireEvent.click(sign)
     expect(chosen).toHaveBeenLastCalledWith(null)
@@ -239,7 +246,7 @@ describe('the scene at the top of the IA page', () => {
     // New requests keep coming; the model keeps drawing.
     rerender(<World {...look(13)} snap={snapshot} onSelect={chosen} events={Array.from({ length: 14 }, (_, i) => event(20 - i, i % 2 ? 'ok' : 'injection_neutralisee'))} />)
     await gpu.settle()
-    for (let i = 0; i < 120; i++) gpu.frame(40)
+    for (let i = 0; i < 220; i++) gpu.frame(40)
     expect(sign.style.transform).toBe(home) // and the eye is back home
   })
 
@@ -252,6 +259,31 @@ describe('the scene at the top of the IA page', () => {
     expect(container.querySelectorAll('.ia-log li')).toHaveLength(3)
     fireEvent.click(container.querySelector('[data-pin="stop-cle"]') as Element)
     await vi.waitFor(() => expect(container.querySelectorAll('.ia-log li')).toHaveLength(1))
+  })
+
+  it('takes a person on a guided tour of the seven checkpoints', async () => {
+    with3d()
+    serveApi()
+    const { container } = render(<Assistant tourMs={130} />)
+    await screen.findByText(/il faut la clé opérateur\./)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    const open = () => container.querySelector('.ridge-stop.is-open')?.textContent ?? ''
+    fireEvent.click(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' }))
+    await vi.waitFor(() => expect(open()).toContain('IA'))
+    expect(screen.getByRole('button', { name: 'Arrêter la visite' }).getAttribute('aria-pressed')).toBe('true')
+    await vi.waitFor(() => expect(open()).toContain('Bouclier'))
+    await vi.waitFor(() => expect(open()).toContain('Cockpit'))
+    // At the end the eye goes home and the button is ready again.
+    await vi.waitFor(() => expect(container.querySelector('.ridge-stop.is-open')).toBeNull())
+    expect(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' })).toBeTruthy()
+
+    // A person who picks a checkpoint takes over from the tour.
+    fireEvent.click(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' }))
+    await vi.waitFor(() => expect(open()).toContain('IA'))
+    fireEvent.click(screen.getByRole('button', { name: /^Contrôle Format/ }))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Visite guidée des 7 contrôles' })).toBeTruthy())
+    await new Promise((r) => setTimeout(r, 300))
+    expect(open()).toContain('Format')
   })
 
   it('lets a person drag the 3D sun to change the hour', async () => {

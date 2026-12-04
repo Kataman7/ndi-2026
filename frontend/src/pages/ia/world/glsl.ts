@@ -60,6 +60,14 @@ const GRAIN = /* glsl */ `
 float grain(vec2 p) {
   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
 }
+float cloud(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(grain(i), grain(i + vec2(1., 0.)), f.x), mix(grain(i + vec2(0., 1.)), grain(i + vec2(1., 1.)), f.x), f.y);
+}
+float clouds(vec2 p) {
+  return .5 * cloud(p) + .25 * cloud(p * 2.03 + 7.) + .125 * cloud(p * 4.1 + 13.) + .0625 * cloud(p * 8.3 + 5.);
+}
 `
 
 // The air between the eye and the thing: far things fade into the haze, more so in a sandstorm.
@@ -138,7 +146,14 @@ void main() {
   // The sun, or the moon with its seas.
   float away = acos(clamp(dot(dir, uDisc), -1., 1.));
   float radius = .056;
-  c = mix(c, uSun, (.34 - .2 * uMoon) * exp(-pow(away / (radius * 3.4), 2.)));
+  float corona = exp(-pow(away / (radius * 3.4), 2.));
+  c = mix(c, uSun, (.34 - .2 * uMoon) * corona);
+
+  // High, thin clouds drifting; they catch the colour of the sun when it is near them.
+  float veil = smoothstep(.5, .8, clouds(vec2(bearing * 2.4 + uTime * .006, up * 24.)));
+  veil *= smoothstep(.025, .08, up) * smoothstep(uSpan * 1.1, uSpan * .4, up);
+  vec3 lining = mix(mix(uLow, vec3(1.), .4 - .3 * uNight), uSun, .6 * exp(-away * away * 5.));
+  c = mix(c, lining, veil * (.6 - .42 * uNight));
   float disc = smoothstep(radius + .0012, radius - .0012, away);
   vec3 face = uSun;
   if (uMoon > .5) {
@@ -156,8 +171,9 @@ void main() {
   c = mix(c, mix(uFar, uLow, .28), smoothstep(skyline + .0012, skyline - .0012, up));
   if (up < 0.) c = uHaze;
 
-  c += (grain(gl_FragCoord.xy) - .5) * .028;
-  colour = vec4(c, 1.);
+  // What shines enough to send rays and a glow through the air (see the lens below).
+  float shine = (disc * .85 + corona * .35) * (1. - .55 * uMoon) * step(skyline, up);
+  colour = vec4(c, shine);
 }
 `
 
@@ -192,6 +208,11 @@ void main() {
   float e = clamp(.7 * length(fwidth(p)), .003, .06);
   vec3 here = land(p);
   vec3 n = normalize(vec3(here.x - land(p + vec2(e, 0.)).x, e, here.x - land(p + vec2(0., e)).x));
+  // Wind ripples: fine waves in the sand near the eye, which catch the light like the dunes do.
+  float away = distance(cameraPosition, vAt);
+  float near = 1. - smoothstep(.45, 2.4, away);
+  float wavelet = dot(p, vec2(.94, .34)) * 620. + 4. * sin(p.y * 31. + p.x * 9.);
+  n = normalize(n + vec3(.94, 0., .34) * cos(wavelet) * .2 * near * (1. - here.z));
   float facing = dot(n, uLight);
 
   // Shadows cast by the relief: walk toward the light and see whether a dune stands in the way.
@@ -217,29 +238,47 @@ void main() {
   bright *= .93 + .1 * clamp(facing, 0., 1.);
   vec3 c = mix(dark, bright, lit);
 
-  // Wind ripples and darker patches on the sand near the eye.
-  float near = 1. - smoothstep(.5, 1.9, distance(cameraPosition, vAt));
-  float ripple = sin((p.x * .94 + p.y * .34) * 620. + 4. * sin(p.y * 31. + p.x * 9.));
+  // Darker patches on the plain, and grains that glint as the eye moves.
   float patches = sin(p.x * 7. + 2. * sin(p.y * 5.)) * sin(p.y * 6.3 + 1.);
-  c *= 1. - .035 * near * smoothstep(.2, 1., ripple) - .03 * (.5 + .5 * patches) * (1. - here.y);
+  c *= 1. - .03 * (.5 + .5 * patches) * (1. - here.y);
+  vec3 toEye = normalize(cameraPosition - vAt);
+  float glint = step(.9955, fract(grain(floor(p * 1700.)) + dot(toEye, vec3(5., 3., 4.)) * 2.));
+  c += uSun * glint * lit * near * .45;
 
   // A thread of light along the crests, where the lit face meets the shaded one.
   float crest = (1. - smoothstep(.0, .05, abs(facing - .07))) * here.y;
   c = mix(c, mix(uLit, uSun, .45), .3 * crest * clamp(open, 0., 1.));
 
-  colour = vec4(settle(air(c, vAt)), 1.);
+  colour = vec4(settle(air(c, vAt)), 0.);
 }
 `
 
 export const PIECE_VERTEX = /* glsl */ `#version 300 es
 precision highp float;
 in vec3 position, normal, colour;
-in float glow;
+in vec2 joint;
+in float glow, ground, wave;
 uniform mat4 modelMatrix, viewMatrix, projectionMatrix;
+uniform float uTime, uWind, uGait;
 out vec3 vAt, vNormal, vColour;
-out float vGlow;
+out float vGlow, vLift;
 void main() {
-  vec4 at = modelMatrix * vec4(position, 1.);
+  vec3 p = position;
+  if (abs(joint.x) > 1.5) {
+    p.y += abs(p.x - joint.y) * .9 * sin(uTime * 9. + joint.y * 90.); // a wing beats, each bird in its own time
+  } else if (joint.x != 0.) {
+    // A leg or an arm swings from its hinge while the explorer walks.
+    float swing = .6 * sin(uTime * 7.5) * joint.x * uGait;
+    vec2 q = vec2(p.y - joint.y, p.z);
+    p.y = joint.y + q.x * cos(swing) - q.y * sin(swing);
+    p.z = q.x * sin(swing) + q.y * cos(swing);
+  }
+  vec4 at = modelMatrix * vec4(p, 1.);
+  // The wind: leaves and grass sway, cloth and flames flutter.
+  float beat = wave < 0. ? sin(uTime * 9. + at.x * 160. + at.y * 90.) : sin(uTime * 2.1 + at.x * 30. + at.z * 17.);
+  at.xz += vec2(.94, .34) * abs(wave) * beat * (.45 + 1.3 * uWind);
+  if (wave < 0.) at.y += abs(wave) * .6 * sin(uTime * 11. + at.x * 120.);
+  vLift = at.y - (modelMatrix * vec4(0., ground, 0., 1.)).y;
   vAt = at.xyz;
   vNormal = mat3(modelMatrix) * normal;
   vColour = colour;
@@ -251,18 +290,24 @@ void main() {
 export const PIECE_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec3 vAt, vNormal, vColour;
-in float vGlow;
+in float vGlow, vLift;
 out vec4 colour;
-uniform vec3 uLight, uTint, uShade;
+uniform vec3 uLight, uTint, uShade, uSun;
 uniform float uNight;
 ${GRAIN}
 ${AIR}
 void main() {
-  float lit = smoothstep(-.05, .25, dot(normalize(vNormal), uLight));
+  vec3 n = normalize(vNormal);
+  float lit = smoothstep(-.05, .25, dot(n, uLight));
   vec3 c = vColour * uTint * mix(.68, 1., lit);
   c = mix(mix(c, uShade, .22), c, lit);
-  c = mix(c, vColour, vGlow * (.3 + .7 * uNight)); // lamps keep their own light
-  colour = vec4(air(c, vAt) + (grain(gl_FragCoord.xy) - .5) * .034, 1.);
+  c *= mix(.74, 1., smoothstep(0., .022, vLift)); // darker where the piece meets the ground
+  // Against the light, a thread of sun runs along the edges.
+  float edge = pow(1. - abs(dot(n, normalize(cameraPosition - vAt))), 3.);
+  c += uSun * edge * (.22 - .15 * uNight) * smoothstep(-.3, .5, dot(n, uLight));
+  float shine = vGlow * (.3 + .7 * uNight);
+  c = mix(c, vColour, shine); // lamps and flames keep their own light
+  colour = vec4(air(c, vAt) + (grain(gl_FragCoord.xy) - .5) * .034, shine * .8);
 }
 `
 
@@ -323,7 +368,8 @@ out vec4 colour;
 uniform float uNight, uTime;
 void main() {
   float flicker = .9 + .1 * sin(uTime * 7.) * sin(uTime * 3.1);
-  colour = vec4(vColour * pow(max(0., 1. - length(vCorner)), 2.4) * uNight * flicker, 1.);
+  float power = pow(max(0., 1. - length(vCorner)), 2.4) * uNight * flicker;
+  colour = vec4(vColour * power, power * .5);
 }
 `
 
@@ -334,17 +380,20 @@ precision highp float;
 in vec3 position;
 in vec2 corner;
 in vec4 look;
-in float fade;
+in float fade, kind;
 uniform mat4 viewMatrix, projectionMatrix;
 out vec2 vCorner;
 out vec3 vColour;
-out float vFade;
+out float vFade, vKind;
 void main() {
-  vec4 eye = viewMatrix * vec4(position, 1.);
-  eye.xy += corner * look.a;
+  // A ring lies on the ground and spreads; a light or a spark faces the eye.
+  bool ring = kind > .5;
+  vec4 eye = viewMatrix * vec4(position + (ring ? vec3(corner.x, 0., corner.y) * look.a : vec3(0.)), 1.);
+  if (!ring) eye.xy += corner * look.a;
   vCorner = corner;
   vColour = look.rgb;
   vFade = fade;
+  vKind = kind;
   gl_Position = projectionMatrix * eye;
 }
 `
@@ -353,13 +402,117 @@ export const ORB_FRAGMENT = /* glsl */ `#version 300 es
 precision highp float;
 in vec2 vCorner;
 in vec3 vColour;
-in float vFade;
+in float vFade, vKind;
 out vec4 colour;
 void main() {
   float r = length(vCorner);
+  if (vKind > .5) {
+    colour = vec4(vColour, smoothstep(.1, 0., abs(r - .86)) * vFade);
+    return;
+  }
   float core = smoothstep(.46, .38, r);
   float halo = .55 * pow(max(0., 1. - r), 2.);
   colour = vec4(mix(vColour, vec3(1.), .55 * smoothstep(.3, .0, r)), max(core, halo) * vFade);
+}
+`
+
+// Sand blown off the crests of the dunes: each grain leaves a crest, rides the wind and falls.
+export const DRIFT_VERTEX = /* glsl */ `#version 300 es
+precision highp float;
+in vec3 position;
+in vec4 seed; // when it leaves, how fast, how far, how big
+uniform mat4 viewMatrix, projectionMatrix;
+uniform float uTime, uWind, uStorm, uPx, uNight;
+out float vFade;
+void main() {
+  float age = fract(uTime * (.1 + .22 * seed.y) * (.5 + 1.6 * uWind) + seed.x);
+  vec3 p = position;
+  p.xz += vec2(.94, .34) * age * seed.z * (.5 + 1.2 * uWind);
+  p.y += .022 * sin(age * 3.1416) * seed.w - .012 * age * age;
+  vFade = sin(age * 3.1416) * (.3 + .9 * uWind + uStorm) * (1. - .6 * uNight);
+  gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
+  gl_PointSize = clamp(uPx * (.005 + .012 * seed.w) / gl_Position.w, 1., 12.);
+}
+`
+
+export const DRIFT_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+in float vFade;
+out vec4 colour;
+uniform vec3 uStreak, uSun;
+void main() {
+  float soft = smoothstep(1., .1, length(gl_PointCoord * 2. - 1.));
+  colour = vec4(mix(uStreak, uSun, .45), soft * vFade * .36);
+}
+`
+
+// The lens. First, what shines is spread into a glow and drawn out into rays toward the sun.
+export const LENS_VERTEX = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 position, uv;
+out vec2 vUv;
+void main() {
+  vUv = uv;
+  gl_Position = vec4(position, 0., 1.);
+}
+`
+
+export const RAYS_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 colour;
+uniform sampler2D tScene;
+uniform vec2 uSunAt, uTexel;
+uniform float uRays;
+void main() {
+  vec2 stride = (uSunAt - vUv) / 28. * .92;
+  vec2 uv = vUv;
+  vec3 rays = vec3(0.);
+  float weight = 1.;
+  for (int i = 0; i < 28; i++) {
+    vec4 there = texture(tScene, uv);
+    rays += there.rgb * there.a * weight;
+    weight *= .95;
+    uv += stride;
+  }
+  vec3 glow = vec3(0.);
+  for (int i = 0; i < 12; i++) {
+    float turn = float(i) * 2.39996;
+    vec4 there = texture(tScene, vUv + vec2(cos(turn), sin(turn)) * uTexel * (3. + 2.2 * float(i)));
+    glow += there.rgb * there.a;
+  }
+  colour = vec4(rays / 28. * 1.7 * uRays + glow / 12. * .7, 1.);
+}
+`
+
+// Then the picture itself: a miniature lens that keeps the subject sharp and softens what is
+// nearer or farther, the glow and the rays laid over it, warmer contrast, darker corners. The
+// bottom edge is left untouched so it still melts into the page.
+export const LENS_FRAGMENT = /* glsl */ `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 colour;
+uniform sampler2D tScene, tGlow;
+uniform vec2 uTexel;
+uniform float uFocus, uBlur, uTime, uHeat, uHorizon;
+void main() {
+  vec2 uv = vUv;
+  uv.x += uHeat * .0016 * sin(uv.y * 380. + uTime * 5.) * smoothstep(.07, 0., abs(uv.y - uHorizon));
+  float radius = uBlur * smoothstep(.1, .55, abs(uv.y - uFocus));
+  vec3 c = texture(tScene, uv).rgb;
+  for (int i = 0; i < 8; i++) {
+    float turn = float(i) * 2.39996;
+    c += texture(tScene, uv + vec2(cos(turn), sin(turn)) * uTexel * radius * sqrt((float(i) + 1.) / 8.)).rgb;
+  }
+  c /= 9.;
+  // The glow is laid over like light on a screen: it brightens without ever burning the colours.
+  vec3 light = min(texture(tGlow, uv).rgb, 1.);
+  c = clamp(c + light * (1. - c), 0., 1.);
+  vec3 graded = mix(c, c * c * (3. - 2. * c), .32);
+  float grey = dot(graded, vec3(.299, .587, .114));
+  graded = mix(vec3(grey), graded, 1.14);
+  graded *= mix(.7, 1., smoothstep(1.2, .45, length((vUv - vec2(.5, .6)) * vec2(1.05, 1.5))));
+  colour = vec4(mix(c, graded, smoothstep(.02, .16, vUv.y)), 1.);
 }
 `
 

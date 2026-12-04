@@ -40,8 +40,22 @@ function keptView(): View | null {
   }
 }
 
-// The labels pinned on the model, named as on the mission map.
-const LABELS = { camp: 'Camp de base', summit: 'Dune Elim', canyon: 'Canyon de Sesriem', explorer: 'Explorateur', rover: 'QrX16', scout: 'CH2019' }
+// The labels pinned on the model, named as on the mission map. The explorer and the robots
+// carry a live reading from the cockpit.
+function labels(snap: Snapshot | null): Record<string, [name: string, reading?: string]> {
+  const battery = (id: string) => {
+    const robot = snap?.robots.find((r) => r.id === id)
+    return robot ? `${Math.round(robot.battery_pct)} %` : undefined
+  }
+  return {
+    camp: ['Camp de base'],
+    summit: ['Dune Elim'],
+    canyon: ['Canyon de Sesriem'],
+    explorer: ['Explorateur', snap ? `${Math.round(snap.vitals.heart_rate_bpm)} bpm` : undefined],
+    rover: ['QrX16', battery('QrX16')],
+    scout: ['CH2019', battery('CH2019')],
+  }
+}
 
 const canModel = () =>
   typeof window !== 'undefined' &&
@@ -190,11 +204,20 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
           )}
         </div>
       )}
+      {live && !drawn && selected && (
+        <p className="scene-caption" aria-hidden="true">
+          <strong>{STOPS[stopIndex(selected)].label}</strong>
+          {STOPS[stopIndex(selected)].role}
+        </p>
+      )}
       {live && !drawn && (
         <div className="pins" aria-hidden="true">
-          {Object.entries(LABELS).map(([id, name]) => (
+          {Object.entries(labels(snap)).map(([id, [name, reading]]) => (
             <span key={id} className={`pin pin-${id}`} data-pin={id} hidden>
-              <b>{name}</b>
+              <b>
+                {name}
+                {reading && <i>{reading}</i>}
+              </b>
             </span>
           ))}
           {STOPS.map((s) => (

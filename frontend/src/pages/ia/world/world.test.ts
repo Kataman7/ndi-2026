@@ -3,10 +3,10 @@ import type { McpEvent } from '../../../api'
 import { camp, routes } from '../../../namib/mission'
 import { Shape, rgb } from './build'
 import { along, ROUTES, SITES, stage, toModel } from './geo'
-import { CANYON, ELIM, heightAt, land, onPan, PAN } from './land'
+import { across, CANYON, crests, ELIM, heightAt, land, onPan, PAN } from './land'
 import { actor, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
-import { cast, closeUp, fromTheSky, grid } from './stage'
+import { aloft, cast, closeUp, fromTheSky, grid } from './stage'
 import { BARRIER, flight, fresh, GATES, heading, onTrack } from './trail'
 
 describe('the model shares the map of the mission', () => {
@@ -336,5 +336,52 @@ describe('the line of defense on the model', () => {
         expect(Math.hypot(target[0] - gx, target[2] - gz)).toBeCloseTo(wide ? 0.11 : 0, 2)
       }
     }
+  })
+})
+
+describe('what makes the scene alive', () => {
+  it('finds the crests of the dunes, where the wind lifts the sand', () => {
+    const lines = crests()
+    expect(lines.length).toBeGreaterThan(400)
+    for (const [x, z] of lines) expect(land(x, z)[1]).toBeGreaterThan(0.3) // always on a dune
+    expect(lines.some(([x, z]) => Math.hypot(x - ELIM[0], z - ELIM[1]) < 0.1)).toBe(true) // the arms of Elim Dune
+    const sea = lines.filter(([x]) => x < ELIM[0] - 1)
+    expect(sea.length).toBeGreaterThan(100)
+    for (const [x, z] of sea.slice(0, 40)) expect(Math.abs(((across(x, z) - 0.68) % 1 + 1.5) % 1 - 0.5)).toBeLessThan(0.08) // right on the crest
+  })
+
+  it('sends balloons up at dawn only, and birds by day only', () => {
+    expect(aloft(10, 7).balloon.size).toBeGreaterThan(0.5)
+    expect(aloft(10, 7).balloon2.size).toBeGreaterThan(0.5)
+    expect(aloft(10, 14).balloon.size).toBe(0)
+    expect(aloft(10, 2).balloon.size).toBe(0)
+    expect(aloft(10, 14).flock.size).toBeGreaterThan(0.4)
+    expect(aloft(10, 23).flock.size).toBe(0)
+    expect(aloft(10, 7).balloon.at[1]).toBeGreaterThan(0.5) // well above the dunes
+    expect(aloft(0, 14).flock.at).not.toEqual(aloft(20, 14).flock.at) // they wheel
+  })
+
+  it('turns round things on a lathe, with a colour per side', () => {
+    const s = new Shape()
+    s.lathe([0, 0, 0], [[0, 2], [1, 1], [1, 0]], ['#ff0000', '#ffffff'], 6)
+    expect(s.count).toBe(6 * 3 + 6 * 6) // a cone of triangles on a drum of squares
+    expect(s.colour.slice(0, 3)).toEqual([1, 0, 0])
+    expect(s.colour.slice(9, 12)).toEqual([1, 1, 1])
+  })
+
+  it('marks what the wind moves and what swings by itself', () => {
+    const s = new Shape()
+    s.place([0, 0, 0], 0, 0.5, () => {
+      s.box([0, 0, 0], [1, 1, 1], '#000000')
+      s.swaying(0.01, () => s.box([0, 0, 0], [1, 1, 1], '#000000'))
+      s.swinging(-1, 2, () => s.box([0, 0, 0], [1, 1, 1], '#000000'))
+    })
+    expect([s.wave[0], s.wave[36], s.wave[72]]).toEqual([0, 0.01, 0])
+    expect(s.joint.slice(0, 2)).toEqual([0, 0])
+    expect(s.joint.slice(144, 146)).toEqual([-1, 1]) // the hinge height follows the size of the piece
+    const walker = actor('explorer')
+    expect(new Set(walker.joint.filter((_, i) => i % 2 === 0))).toEqual(new Set([0, 1, -1])) // legs and arms swing
+    expect(Math.max(...actor('flock').joint.filter((_, i) => i % 2 === 0))).toBe(2) // wings beat
+    expect(Math.min(...scenery().wave)).toBeLessThan(0) // flags and flames flutter
   })
 })
