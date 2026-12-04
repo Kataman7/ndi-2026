@@ -21,6 +21,7 @@ export type Look = {
   wind: number
   walking: boolean
   cut: boolean // the AI link is cut: the barrier is down
+  waiting: number // proposals of an assistant that wait for a person
 }
 export type Pin = { x: number; y: number; seen: boolean }
 export const PIN_IDS = ['sun', 'camp', 'summit', 'canyon', 'explorer', 'rover', 'scout', ...STOPS.map((s) => `stop-${s.id}` as const)] as const
@@ -35,6 +36,7 @@ export type Stage = {
   insist(): void // the person asked for the model: never give it up for being slow
   focus(stop: number | null): void // fly to a checkpoint, or back home
   overview(on: boolean): void // rise above the model and look at it as a map, north up
+  watch(on: boolean): void // stand at the relay and look down the line of defense, for the audit
   dispose(): void
 }
 
@@ -134,6 +136,23 @@ export function fromTheSky(wide: boolean) {
   return { eye: [x, 11, z + 0.8], target: [x, 0, z], shift: wide ? 0.4 : 0, clear: 1 }
 }
 
+// From behind the relay, low, looking down the line of gates: where the audit is watched from.
+export function downTheLine(wide: boolean) {
+  const [ax, az] = GATES[0]
+  const [bx, bz] = GATES[4]
+  const length = Math.hypot(bx - ax, bz - az)
+  const [dx, dz] = [(bx - ax) / length, (bz - az) / length]
+  const toHome = (HOME.eye[0] - ax) * -dz + (HOME.eye[2] - az) * dx > 0 ? 1 : -1 // the side the eye usually stands on
+  const [sx, sz] = [-dz * toHome, dx * toHome]
+  const [tx, tz] = GATES[3]
+  return {
+    eye: [ax - dx * 0.26 + sx * 0.13, heightAt(ax, az) + 0.1, az - dz * 0.26 + sz * 0.13],
+    target: [tx, heightAt(tx, tz) + 0.035, tz],
+    shift: wide ? 0.3 : 0,
+    clear: 0,
+  }
+}
+
 const FLIGHTS = 10 // requests in the air at once
 const SPACING = 0.28 // seconds between two requests leaving the relay
 
@@ -144,9 +163,11 @@ export function closeUp(stop: number, wide: boolean) {
   const back = Math.hypot(HOME.eye[0] - gx, HOME.eye[2] - gz)
   const [ex, ez] = [(HOME.eye[0] - gx) / back, (HOME.eye[2] - gz) / back]
   // On wide screens the checkpoint stands right of the instrument card: the eye looks to its left.
-  const aside = wide ? 0.11 : 0
+  // The relay is tall and the camp is wide: the eye steps back for them.
+  const far = stop === 0 ? 0.56 : stop === GATES.length - 1 ? 0.82 : 0.44
+  const aside = wide ? far * 0.25 : 0
   return {
-    eye: [gx + ex * 0.44 - RIGHT[0] * aside, gy + 0.1, gz + ez * 0.44 - RIGHT[1] * aside],
+    eye: [gx + ex * far - RIGHT[0] * aside, gy + 0.1 + (far - 0.44) * 0.2, gz + ez * far - RIGHT[1] * aside],
     target: [gx - RIGHT[0] * aside, gy + 0.045, gz - RIGHT[1] * aside],
     shift: 0,
     clear: 0,
@@ -175,7 +196,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     uUnproject: { value: new Mat4() }, uFrame: { value: [0, 0] }, uSteps: dial(10), uHeight: dial(1), uNight: dial(), uMoon: dial(),
     uSpan: dial(0.2), uTime: dial(), uStorm: dial(), uWind: dial(), uClear: dial(), uGait: dial(), uPx: dial(1),
     tScene: { value: picture.texture }, tGlow: { value: shine.texture }, uSunAt: { value: [0.7, 0.7] }, uTexel: { value: [0, 0] },
-    uRays: dial(), uFocus: dial(0.25), uBlur: dial(), uHeat: dial(), uHorizon: dial(0.6),
+    uRays: dial(), uBloom: dial(1), uFocus: dial(0.25), uBlur: dial(), uHeat: dial(), uHorizon: dial(0.6), uAlert: dial(),
   }
   const program = (vertex: string, fragment: string, more: object = {}) => new Program(gl, { vertex, fragment, uniforms: u, cullFace: false, ...more })
   const veil = { transparent: true, depthWrite: false }
@@ -321,6 +342,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   let closed = 0 // 0 when the barrier is up, 1 when it is down
   let focused: number | null = null
   let above = false
+  let watching = false
   let stubborn = insist
   let slow = 0 // slow pictures in a row
   let lean = false // the lighter model: no shadows cast by the dunes, no lens, no blown sand, fewer pixels
@@ -343,6 +365,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
   }
   const wanted = () => {
     if (focused !== null) return closeUp(focused, width > 700)
+    if (watching) return downTheLine(width > 700)
     return above ? fromTheSky(width > 700) : home(angle.goal + angle.sway, lift.goal)
   }
   const aim = ({ eye, target, shift }: { eye: number[]; target: number[]; shift: number }) => {
@@ -484,6 +507,21 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
       const rise = (seconds * 0.45 + k / 10) % 1
       sprite([fx + 0.012 * Math.sin(k * 7 + seconds * 2), fy + 0.02 + 0.1 * rise, fz + 0.012 * Math.cos(k * 5 + seconds * 1.7)], [1, 0.62, 0.25], 0.0045 * (1 - rise), look.night * (1 - rise))
     }
+    // A proposal waits for a person: a column of amber light stands at the Human gate, and a
+    // ring keeps spreading at its foot.
+    if (look.waiting > 0) {
+      const [hx, hz] = GATES[5]
+      const hy = heightAt(hx, hz)
+      const amber = rgb(TONES.waiting)
+      for (let k = 0; k < 8; k++) sprite([hx, hy + 0.12 + k * 0.034, hz], amber, 0.03 * (1 - k / 10), 0.6 * (1 - k / 8) * (0.7 + 0.3 * Math.sin(seconds * 3 - k)))
+      const spread = (seconds * 0.6) % 1
+      sprite([hx, hy + 0.006, hz], amber, 0.03 + 0.13 * spread, 0.8 * (1 - spread), 1)
+    }
+    // The link is cut: the light of the relay beats red.
+    if (closed > 0.05) {
+      const [rx, rz] = GATES[0]
+      sprite([rx, heightAt(rx, rz) + 0.145, rz], rgb(TONES.blocked), 0.04 + 0.02 * Math.sin(seconds * 6), closed * 0.9)
+    }
     const shown = used
     while (used < before) sprite([0, 0, 0], [0, 0, 0], 0, 0) // put out what shone in the last picture
     used = shown
@@ -507,7 +545,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     pin('scout', actors.scout.position.x, actors.scout.position.y + 0.085, actors.scout.position.z)
     STOPS.forEach((stop, i) => {
       const [x, z] = GATES[i]
-      pin(`stop-${stop.id}`, x, heightAt(x, z) + (i === 0 ? 0.165 : i === STOPS.length - 1 ? 0.15 : 0.125), z)
+      pin(`stop-${stop.id}`, x, heightAt(x, z) + (i === 0 ? 0.165 : i === STOPS.length - 1 ? 0.2 : 0.125), z)
     })
     onPins(pins)
 
@@ -516,7 +554,7 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
       return renderer.render({ scene, camera })
     }
     // The lens is sharp where the action is: the camp at home, the track under the gate up close.
-    const [sx, sz] = focused === null ? SPOTS.tent : GATES[focused]
+    const [sx, sz] = focused !== null ? GATES[focused] : watching ? GATES[2] : SPOTS.tent
     probe.set(sx, heightAt(sx, sz) + 0.04, sz)
     camera.project(probe)
     const subject = probe.y * 0.5 + 0.5
@@ -530,6 +568,8 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     u.uHeat.value = climb * (1 - look.night) * (body === 'soleil' ? 1 : 0) * (1 - pose.clear)
     u.uSunAt.value = [sun.x / width, 1 - sun.y / height]
     u.uRays.value = (body === 'soleil' ? 1 : 0.4) * Math.min(1, Math.max(0, (1.9 - off) / 0.7)) * (1 - pose.clear)
+    u.uBloom.value = body === 'soleil' ? 1 - 0.45 * climb : 1 // the noon sun must not wash the sky out
+    u.uAlert.value = closed
     u.uHeight.value = picture.height
     u.uPx.value = picture.height / (2 * Math.tan((camera.fov * Math.PI) / 360))
     u.uTexel.value = [1 / picture.width, 1 / picture.height]
@@ -630,6 +670,9 @@ export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist 
     },
     overview(on) {
       above = on
+    },
+    watch(on) {
+      watching = on
     },
     dispose() {
       cancelAnimationFrame(frame)

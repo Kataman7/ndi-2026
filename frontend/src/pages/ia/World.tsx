@@ -19,7 +19,12 @@ type Props = {
   cut: boolean // the AI link is cut
   selected: StopId | null
   onSelect: (stop: StopId | null) => void
+  waiting: number // proposals that wait for a person
+  audit: Audit | null // the audit of the defences, while it runs and just after
+  shows: number // goes up each time something worth watching begins on the model
 }
+
+export type Audit = { running: true } | { running: false; held: number; total: number }
 
 // Three ways to look at the place, offered in a switch like the cockpit's own.
 const VIEWS = [
@@ -41,19 +46,22 @@ function keptView(): View | null {
 }
 
 // The labels pinned on the model, named as on the mission map. The explorer and the robots
-// carry a live reading from the cockpit.
-function labels(snap: Snapshot | null): Record<string, [name: string, reading?: string]> {
-  const battery = (id: string) => {
-    const robot = snap?.robots.find((r) => r.id === id)
-    return robot ? `${Math.round(robot.battery_pct)} %` : undefined
+// carry a live reading from the cockpit, and more of it when the pointer rests on them.
+function labels(snap: Snapshot | null): Record<string, [name: string, reading?: string, more?: string]> {
+  const robot = (id: string): [string, string?, string?] => {
+    const found = snap?.robots.find((r) => r.id === id)
+    return found ? [id, `${Math.round(found.battery_pct)} %`, `${found.role} · ${found.status}`] : [id]
   }
+  const body = snap?.vitals
   return {
     camp: ['Camp de base'],
     summit: ['Dune Elim'],
     canyon: ['Canyon de Sesriem'],
-    explorer: ['Explorateur', snap ? `${Math.round(snap.vitals.heart_rate_bpm)} bpm` : undefined],
-    rover: ['QrX16', battery('QrX16')],
-    scout: ['CH2019', battery('CH2019')],
+    explorer: body
+      ? ['Explorateur', `${Math.round(body.heart_rate_bpm)} bpm`, `hydratation ${Math.round(body.hydration_pct)} % · SpO₂ ${Math.round(body.spo2_pct)} %`]
+      : ['Explorateur'],
+    rover: robot('QrX16'),
+    scout: robot('CH2019'),
   }
 }
 
@@ -62,7 +70,7 @@ const canModel = () =>
   'WebGL2RenderingContext' in window &&
   !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-export function World({ hour, snap, colours, night, events, cut, selected, onSelect }: Props) {
+export function World({ hour, snap, colours, night, events, cut, selected, onSelect, waiting, audit, shows }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
   const stage = useRef<Stage | null>(null)
@@ -127,8 +135,9 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
       wind: env?.wind_kmh ?? 15,
       walking: snap?.vitals.activity === 'marche',
       cut,
+      waiting,
     })
-  }, [live, hour, colours, night, snap, cut])
+  }, [live, hour, colours, night, snap, cut, waiting])
 
   // Every new request of an assistant leaves the relay as a light on the track. On arrival,
   // only the latest one is replayed.
@@ -156,10 +165,26 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
     }
   }
 
-  // Choosing a checkpoint flies the eye to it.
+  // Choosing a checkpoint flies the eye to it; the audit is watched from behind the relay.
   useEffect(() => {
     if (live) stage.current?.focus(selected ? stopIndex(selected) : null)
   }, [live, selected])
+  const auditing = audit !== null
+  useEffect(() => {
+    if (live) stage.current?.watch(auditing)
+  }, [live, auditing])
+
+  // When the audit or the replay begins, the page comes back up to the model: that is where it happens.
+  useEffect(() => {
+    if (live && shows > 0) box.current?.closest('.ia-hero')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [live, shows])
+
+  // The whole top of the page can fill the screen, for a projector.
+  const fill = () => {
+    const hero = box.current?.closest('.ia-hero')
+    if (document.fullscreenElement) void document.exitFullscreen?.()
+    else void hero?.requestFullscreen?.()
+  }
 
   // Drag the ground to turn the model; the sun has its own handle.
   const hold = (e: PointerEvent<HTMLDivElement>) => {
@@ -197,6 +222,9 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
               {v.label}
             </button>
           ))}
+          <button type="button" className="fill" onClick={fill}>
+            Plein écran
+          </button>
           {view === 'ciel' && (
             <a href="#/map" className="view-link">
               Ouvrir la carte de mission
@@ -204,7 +232,13 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
           )}
         </div>
       )}
-      {live && !drawn && selected && (
+      {live && !drawn && audit && (
+        <p className="scene-caption is-audit" aria-hidden="true">
+          <strong>Audit des défenses</strong>
+          {audit.running ? 'le serveur s’attaque lui-même…' : `${audit.total} attaques lancées, ${audit.held} repoussées`}
+        </p>
+      )}
+      {live && !drawn && !audit && selected && (
         <p className="scene-caption" aria-hidden="true">
           <strong>{STOPS[stopIndex(selected)].label}</strong>
           {STOPS[stopIndex(selected)].role}
@@ -212,11 +246,12 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
       )}
       {live && !drawn && (
         <div className="pins" aria-hidden="true">
-          {Object.entries(labels(snap)).map(([id, [name, reading]]) => (
+          {Object.entries(labels(snap)).map(([id, [name, reading, more]]) => (
             <span key={id} className={`pin pin-${id}`} data-pin={id} hidden>
               <b>
                 {name}
                 {reading && <i>{reading}</i>}
+                {more && <u>{more}</u>}
               </b>
             </span>
           ))}
@@ -225,7 +260,7 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
               key={s.id}
               type="button"
               tabIndex={-1}
-              className={`pin pin-stop${selected === s.id ? ' is-open' : ''}`}
+              className={`pin pin-stop${selected === s.id ? ' is-open' : ''}${s.id === 'humain' && waiting > 0 ? ' is-waiting' : ''}`}
               data-pin={`stop-${s.id}`}
               hidden
               onClick={() => onSelect(selected === s.id ? null : s.id)}
@@ -233,6 +268,7 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
               <span>
                 <Icon name={s.id} size={15} />
               </span>
+              {s.id === 'humain' && waiting > 0 && <em>{waiting}</em>}
             </button>
           ))}
           <div className="sky-body sun-handle" data-pin="sun" hidden />

@@ -1,3 +1,4 @@
+import type { Audit } from './World'
 import { useState } from 'react'
 import { api, type JuryKey, type SelfTest } from '../../api'
 import { getPin, setPin as rememberPin } from '../../pin'
@@ -22,11 +23,15 @@ export function HumanControls({
   juryKeys,
   endpoint,
   onChange,
+  onAudit,
+  onWatch,
 }: {
   linkActive: boolean
   juryKeys: number
   endpoint: string
   onChange: () => void
+  onAudit?: (audit: Audit | null) => void // told when the audit starts, ends or fails
+  onWatch?: () => void // told when something worth watching on the model begins (audit, replay)
 }) {
   const { data: seal } = usePoll(api.mcpSeal, 5000)
   const [pin, setPin] = useState(getPin)
@@ -69,8 +74,14 @@ export function HumanControls({
   const selfTest = () =>
     run(async () => {
       setAudit(null)
-      const result = await api.selfTest(pin)
+      onAudit?.({ running: true })
+      onWatch?.()
+      const result = await api.selfTest(pin).catch((failed: unknown) => {
+        onAudit?.(null)
+        throw failed
+      })
       setAudit(result)
+      onAudit?.({ running: false, held: result.held, total: result.total })
       return result.held === result.total
         ? `${result.held} attaques lancées, ${result.held} repoussées.`
         : `Attention : ${result.total - result.held} défense(s) n’ont pas tenu.`
@@ -78,6 +89,7 @@ export function HumanControls({
 
   const replay = () =>
     run(async () => {
+      onWatch?.()
       await api.replayDemo(pin)
       return 'Rediffusion lancée : suivez la piste. À la fin, validez la proposition de l’IA.'
     }, 'Une rediffusion est déjà en cours.')

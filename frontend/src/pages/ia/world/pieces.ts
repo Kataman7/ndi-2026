@@ -58,6 +58,16 @@ function tent(s: Shape) {
   s.face([[2.3, 0.6, -2.3], [4.1, 0.6, -2.3], [4.1, 1.5, -1.1], [2.3, 1.5, -1.1]], C.panel)
   s.limb([3.6, 0, 1.4], [3.6, 1.5, 1.4], 0.06, 0.05, C.metal, 4)
   s.lathe([3.6, 1.5, 1.4], [[0, 0], [0.5, 0.18], [0.8, 0.5]], [C.plate, C.canvasDark], 8)
+  // The store tent, the water barrels, and the table where the map is spread.
+  const [sx, sz] = [-4.6, -1.4]
+  const peak: Vec = [sx, 1.7, sz]
+  for (const [ax, az, bx, bz, colour] of [[-1.2, -1.2, 1.2, -1.2, C.canvasDark], [1.2, -1.2, 1.2, 1.2, C.canvas], [1.2, 1.2, -1.2, 1.2, C.canvasDark], [-1.2, 1.2, -1.2, -1.2, C.canvas]] as const) {
+    s.face([[sx + ax, 0, sz + az], [sx + bx, 0, sz + bz], peak], colour, [sx, 0.5, sz])
+  }
+  for (const [x, z] of [[-3.7, 0.2], [-4.4, 0.6]]) s.lathe([x, 0, z], [[0.36, 0], [0.42, 0.5], [0.36, 1], [0, 1]], ['#2f6f8f', '#3b82a3'], 8)
+  s.box([3.3, 0.72, 3.5], [1.5, 0.08, 0.95], C.crate)
+  for (const [x, z] of [[2.65, 3.1], [3.95, 3.1], [2.65, 3.9], [3.95, 3.9]]) s.limb([x, 0, z], [x, 0.7, z], 0.05, 0.05, C.pole, 4)
+  s.box([3.3, 0.78, 3.5], [0.9, 0.02, 0.6], C.plate)
   for (const turn of [0, 2.1, 4.2]) s.limb([-1 + Math.cos(turn) * 0.5, 0.08, 4.6 + Math.sin(turn) * 0.5], [-1 - Math.cos(turn) * 0.5, 0.2, 4.6 - Math.sin(turn) * 0.5], 0.1, 0.09, C.log, 4)
   s.swaying(-0.003, () => {
     s.lathe([-1, 0.15, 4.6], [[0.34, 0], [0.24, 0.45], [0, 1.15]], [C.ember, C.flame], 5, 1)
@@ -78,22 +88,32 @@ function explorer(s: Shape) {
   s.limb([0, 1.97, 0], [0, 2.14, 0], 0.2, 0.17, C.hat, 6)
 }
 
+// QrX16, the explorer's companion: six wheels on rocker arms, a solar deck, a mast with two eyes.
 function rover(s: Shape) {
-  s.box([0, 0.75, 0], [2.5, 0.5, 1.4], C.hull)
-  s.box([-0.25, 1.25, 0], [1.3, 0.5, 1.1], C.cargo)
-  for (const [x, z] of [[-0.85, 0.78], [0.85, 0.78], [-0.85, -0.78], [0.85, -0.78]]) {
-    s.limb([x, 0.42, z - 0.14], [x, 0.42, z + 0.14], 0.42, 0.42, C.wheel, 8)
+  s.box([0, 0.78, 0], [2.3, 0.42, 1.3], C.hull)
+  s.box([0, 1.04, 0], [2.05, 0.08, 1.5], C.panel)
+  s.box([-0.6, 1.26, 0.1], [0.85, 0.36, 0.8], C.cargo)
+  for (const z of [-0.82, 0.82]) {
+    s.limb([-0.95, 0.42, z], [0.95, 0.42, z], 0.07, 0.07, C.metal, 4)
+    for (const x of [-0.95, 0, 0.95]) s.limb([x, 0.4, z - 0.13], [x, 0.4, z + 0.13], 0.4, 0.4, C.wheel, 10)
   }
-  s.limb([0.95, 1.0, 0], [0.95, 2.5, 0], 0.045, 0.03, C.metal, 4)
-  s.ball([0.95, 2.58, 0], [0.13, 0.13, 0.13], C.beacon, 1)
+  s.limb([0.8, 1.05, 0.3], [0.8, 2.1, 0.3], 0.06, 0.05, C.metal, 4)
+  s.box([0.86, 2.2, 0.3], [0.5, 0.26, 0.36], C.hull)
+  for (const z of [0.2, 0.4]) s.box([1.12, 2.2, z], [0.03, 0.12, 0.12], C.lens, 1)
+  s.limb([0, 1.05, -0.5], [0, 2.5, -0.5], 0.04, 0.025, C.metal, 4)
+  s.ball([0, 2.58, -0.5], [0.12, 0.12, 0.12], C.beacon, 1)
 }
 
+// CH2019, the scout: two big wheels, a long neck, a round head with a visor that sees at night.
 function scout(s: Shape) {
-  s.box([0, 0.55, 0], [1.0, 0.36, 0.8], C.hull)
-  for (const z of [-0.5, 0.5]) s.limb([0, 0.34, z - 0.1], [0, 0.34, z + 0.1], 0.34, 0.34, C.wheel, 8)
-  s.limb([0, 0.7, 0], [0, 1.85, 0], 0.07, 0.06, C.metal, 4)
-  s.box([0, 2.0, 0], [0.56, 0.36, 0.4], C.wheel)
-  s.box([0.29, 2.0, 0], [0.04, 0.2, 0.24], C.lens, 1)
+  s.box([0, 0.5, 0], [0.9, 0.32, 0.9], C.hull)
+  s.box([0, 0.69, 0], [0.7, 0.06, 0.7], C.panel)
+  for (const z of [-0.56, 0.56]) s.limb([0, 0.42, z - 0.1], [0, 0.42, z + 0.1], 0.42, 0.42, C.wheel, 10)
+  s.ball([-0.5, 0.16, 0], [0.16, 0.16, 0.16], C.wheel)
+  s.limb([0, 0.7, 0], [0.05, 1.75, 0], 0.09, 0.07, C.metal, 5)
+  s.ball([0.08, 2.0, 0], [0.36, 0.3, 0.34], C.hull)
+  s.box([0.4, 2.0, 0], [0.06, 0.16, 0.42], C.lens, 1)
+  s.limb([-0.1, 2.25, 0], [-0.2, 2.6, 0], 0.025, 0.015, C.metal, 3)
 }
 
 function acacia(s: Shape) {

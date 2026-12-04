@@ -2,8 +2,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { McpEvent } from '../../api'
 import { with3d } from '../../test/fakeGl'
-import { serveApi, snapshot } from '../../test/fixtures'
+import { proposals, serveApi, snapshot } from '../../test/fixtures'
 import { Assistant } from '../Assistant'
+import { setPin } from '../../pin'
 import { palette } from './palette'
 import { World } from './World'
 
@@ -21,7 +22,7 @@ const sized = () => {
 
 const look = (hour: number) => {
   const p = palette(hour)
-  return { hour, colours: p.vars, night: p.night, events: [] as McpEvent[], cut: false, selected: null, onSelect: () => {} }
+  return { hour, colours: p.vars, night: p.night, events: [] as McpEvent[], cut: false, selected: null, onSelect: () => {}, waiting: 0, audit: null, shows: 0 }
 }
 
 describe('the scene at the top of the IA page', () => {
@@ -143,8 +144,8 @@ describe('the scene at the top of the IA page', () => {
       expect((container.querySelector(`.pin-${id}`) as HTMLElement).style.transform).toMatch(/^translate\(/)
     }
     expect(container.querySelector('.pin-camp')?.textContent).toBe('Camp de base')
-    expect(container.querySelector('.pin-explorer')?.textContent).toMatch(/^Explorateur\d+ bpm$/) // a live reading from the cockpit
-    expect(container.querySelector('.pin-scout')?.textContent).toMatch(/^CH2019\d+ %$/)
+    expect(container.querySelector('.pin-explorer')?.textContent).toMatch(/^Explorateur\d+ bpm/) // a live reading from the cockpit
+    expect(container.querySelector('.pin-scout')?.textContent).toMatch(/^CH2019\d+ %/)
     expect((container.querySelector('.sun-handle') as HTMLElement).style.transform).toMatch(/^translate\(/)
 
     // Once the eye has come down from the sky, the pieces move: a new picture about thirty
@@ -259,6 +260,84 @@ describe('the scene at the top of the IA page', () => {
     expect(container.querySelectorAll('.ia-log li')).toHaveLength(3)
     fireEvent.click(container.querySelector('[data-pin="stop-cle"]') as Element)
     await vi.waitFor(() => expect(container.querySelectorAll('.ia-log li')).toHaveLength(1))
+  })
+
+  it('shows on the model that a proposal waits for a person, and where the audit is watched from', async () => {
+    const gpu = with3d()
+    sized()
+    const { container, rerender } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    await gpu.settle()
+    for (let i = 0; i < 220; i++) gpu.frame(40)
+    const human = container.querySelector('[data-pin="stop-humain"]') as HTMLElement
+    const home = human.style.transform
+    expect(human.querySelector('em')).toBeNull()
+
+    rerender(<World {...look(13)} snap={snapshot} waiting={2} cut />)
+    await gpu.settle()
+    for (let i = 0; i < 30; i++) gpu.frame(40)
+    expect(human.className).toContain('is-waiting')
+    expect(human.querySelector('em')?.textContent).toBe('2')
+
+    rerender(<World {...look(13)} snap={snapshot} audit={{ running: true }} />)
+    expect(container.querySelector('.scene-caption.is-audit')?.textContent).toBe('Audit des défensesle serveur s’attaque lui-même…')
+    await gpu.settle()
+    for (let i = 0; i < 120; i++) gpu.frame(40)
+    expect(human.style.transform).not.toBe(home) // the eye went behind the relay
+    rerender(<World {...look(13)} snap={snapshot} audit={{ running: false, held: 13, total: 13 }} />)
+    expect(container.querySelector('.scene-caption')?.textContent).toBe('Audit des défenses13 attaques lancées, 13 repoussées')
+    rerender(<World {...look(13)} snap={snapshot} />)
+    await gpu.settle()
+    for (let i = 0; i < 220; i++) gpu.frame(40)
+    expect(human.style.transform).toBe(home)
+    expect(container.querySelector('.scene-caption')).toBeNull()
+  })
+
+  it('tells more about the explorer and the robots on their labels', async () => {
+    with3d()
+    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    expect(container.querySelector('.pin-explorer u')?.textContent).toMatch(/^hydratation \d+ % · SpO₂ \d+ %$/)
+    expect(container.querySelector('.pin-rover u')?.textContent).toContain(' · ')
+    expect(container.querySelector('.pin-camp u')).toBeNull()
+  })
+
+  it('fills the screen for a projector, and comes back', async () => {
+    with3d()
+    serveApi({ 'GET /api/mcp/actions': () => ({ body: proposals }) })
+    const enter = vi.fn(() => Promise.resolve())
+    const leave = vi.fn(() => Promise.resolve())
+    HTMLElement.prototype.requestFullscreen = enter
+    document.exitFullscreen = leave
+    const { container } = render(<Assistant />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }))
+    expect(enter).toHaveBeenCalledTimes(1)
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: container.querySelector('.ia-hero') })
+    fireEvent.click(screen.getByRole('button', { name: 'Plein écran' }))
+    expect(leave).toHaveBeenCalledTimes(1)
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: null })
+
+    // The page also says in words what the model shows: a proposal waits, and the pulse of the link.
+    expect(await screen.findByText(/proposition(s)? attend/)).toBeTruthy()
+    expect(screen.getByRole('img', { name: /^Activité des IA : \d+ demandes, dont \d+ refusées$/ })).toBeTruthy()
+    await vi.waitFor(() => expect(container.querySelector('.pin-stop.is-waiting')).toBeTruthy())
+  })
+
+  it('shows the audit of the defences on the model, then lets go', async () => {
+    with3d()
+    setPin('sable-et-cactus-2026')
+    serveApi({
+      'POST /api/mcp/control/selftest': () => ({ body: { held: 13, total: 13, checks: [{ name: 'clé inventée', held: true, detail: '401' }] } }),
+    })
+    const seen = vi.fn()
+    Element.prototype.scrollIntoView = seen
+    const { container } = render(<Assistant auditMs={150} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    fireEvent.click(await screen.findByRole('button', { name: 'Tester les défenses' }))
+    await vi.waitFor(() => expect(container.querySelector('.scene-caption.is-audit')?.textContent).toContain('13 attaques lancées, 13 repoussées'))
+    expect(seen).toHaveBeenCalled() // the page came back up to the model, where the audit is played
+    await vi.waitFor(() => expect(container.querySelector('.scene-caption')).toBeNull())
   })
 
   it('takes a person on a guided tour of the seven checkpoints', async () => {

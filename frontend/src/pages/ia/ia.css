@@ -93,13 +93,15 @@
 /* Relief, seen from the sky, or drawn: a switch like the cockpit's « Terrain / Base » */
 .view-switch {
   position: absolute; z-index: 2; top: 1rem; right: var(--gutter); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px;
-  max-width: 19rem; padding: 3px; border-radius: 10px; background: #e9eee6e6;
+  max-width: 26rem; padding: 3px; border-radius: 10px; background: #e9eee6e6;
 }
 .ia-room .view-switch button {
   min-height: 34px; padding: 6px 14px; border: 0; border-radius: 7px; background: transparent; color: #52685c;
   font-size: 13px; font-weight: 750; white-space: nowrap; transition: none;
 }
 .ia-room .view-switch button[aria-pressed='true'] { background: #fffefa; color: #103d2c; box-shadow: 0 1px 2px #223b2624; }
+/* For a projector: the scene and its instruments fill the screen */
+.ia-hero:fullscreen { min-height: 100vh; margin: 0; }
 .ia-room .view-switch a.view-link { flex-basis: 100%; padding: 5px 10px 4px; color: #103d2c; font-size: 13px; text-align: right; }
 .ia-room .world.is-sky button.pin-stop, .world.is-sky .pin-explorer, .world.is-sky .pin-rover, .world.is-sky .pin-scout { display: none; }
 .pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
@@ -116,6 +118,14 @@
 }
 .pin b i { margin-left: 6px; padding-left: 6px; border-left: 1px solid #18332940; font-style: normal; font-weight: 650; color: #52685c; }
 .pin-scout b i { color: #804807; border-color: #80480740; }
+/* More of the reading when the pointer rests on a label */
+.pin b { pointer-events: auto; }
+.pin b u {
+  display: inline-block; max-width: 0; overflow: hidden; vertical-align: bottom; text-decoration: none; white-space: nowrap;
+  font-weight: 650; color: #52685c; transition: max-width .35s ease, margin-left .35s ease;
+}
+.pin b:hover { z-index: 3; }
+.pin b:hover u { max-width: 24rem; margin-left: 7px; }
 .pin-summit b, .pin-canyon b { background: #145ee8; color: #fff; }
 /* What the checkpoint in view does, said on the scene itself */
 .scene-caption {
@@ -124,6 +134,7 @@
   font-size: 1rem; text-align: center; pointer-events: none; animation: caption-in .45s ease-out both;
 }
 .scene-caption strong { margin-right: .6rem; padding-right: .6rem; border-right: 2px solid #103d2c; font-weight: 850; color: #103d2c; }
+.scene-caption.is-audit strong { color: #a3301a; border-color: #a3301a; }
 @keyframes caption-in { from { opacity: 0; translate: -50% 8px; } }
 .pin-scout b { background: #fae5bb; color: #804807; }
 /* The sign of each checkpoint, pinned on its gate: click it to fly there */
@@ -140,6 +151,13 @@
 }
 .pin-stop:hover span { scale: 1.15; }
 .pin-stop.is-open span { background: #103d2c; color: #faf8f1; scale: 1.15; }
+/* A proposal waits for a person at the Human gate */
+.pin-stop em {
+  position: absolute; top: -7px; right: -9px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 9px; box-sizing: border-box;
+  background: #f2a93b; color: #2a1a05; font: 800 10px/16px 'Manrope Variable', system-ui, sans-serif; text-align: center;
+}
+.pin-stop.is-waiting span { border-color: #c77d10; animation: wait-pulse 1.6s ease-in-out infinite; }
+@keyframes wait-pulse { 50% { box-shadow: 0 0 0 9px #f2a93b55, 0 2px 7px #142b2480; } }
 .ia-hero-text { position: relative; z-index: 1; order: -1; box-sizing: content-box; max-width: 34rem; padding: 2.25rem 0 0 var(--gutter); pointer-events: none; }
 .ia-hero-text > * { pointer-events: auto; }
 .ia-card {
@@ -151,6 +169,25 @@
 .ia-facts { display: flex; flex-wrap: wrap; gap: .4rem; margin: 0; padding: 0; list-style: none; }
 .ia-facts li { padding: .22rem .7rem; border-radius: 99px; background: var(--chip); font-size: .85rem; font-weight: 750; }
 .ia-facts li.is-storm { background: #b03a1e; color: #fffaf0; }
+.ia-facts li.is-waiting { background: #f2a93b; color: #2a1a05; }
+/* The opening: the title rises, then the instruments settle in one after the other */
+@keyframes rise { from { opacity: 0; translate: 0 28px; letter-spacing: -.02em; } }
+@keyframes settle-in { from { opacity: 0; translate: 0 14px; } }
+.ia-hero h1 { animation: rise .95s cubic-bezier(.2, .7, .2, 1) both; }
+.ia-card { animation: settle-in .7s .4s cubic-bezier(.2, .7, .2, 1) both; }
+.ia-facts li { animation: settle-in .5s .65s both; }
+.ia-facts li:nth-child(2) { animation-delay: .72s; }
+.ia-facts li:nth-child(3) { animation-delay: .79s; }
+.ia-facts li:nth-child(4) { animation-delay: .86s; }
+.ia-facts li:nth-child(n + 5) { animation-delay: .93s; }
+.view-switch { animation: settle-in .6s .9s both; }
+/* The pulse of the link: one bar per request of an assistant, the latest on the right */
+.pulse { display: flex; align-items: flex-end; gap: 2px; height: 26px; margin-top: .75rem; }
+.pulse span { flex: 1; max-width: 10px; height: calc(var(--h) * 100%); border-radius: 2px 2px 0 0; background: #57c26b; }
+.pulse .quiet { height: 3px; background: currentColor; opacity: .22; }
+.pulse .tone-blocked { background: #e0492c; }
+.pulse .tone-waiting, .pulse .tone-flagged { background: #f2a93b; }
+.pulse span:last-child { animation: settle-in .4s both; }
 .ia-facts li.ia-mode { background: var(--plate-ink); color: var(--plate); }
 .ia-lede { max-width: 46rem; margin: 0 auto 1.6rem; font-size: 1.08rem; font-weight: 600; text-align: center; text-wrap: balance; }
 

@@ -175,4 +175,22 @@ describe('cut link on the line of defense', () => {
     expect(container.querySelector('.ridge.is-cut .ridge-barrier')).toBeTruthy()
     expect(container.querySelector('.ridge-stop.is-blocked')?.textContent).toContain('IA')
   })
+
+  it('tells the page when the audit starts, ends or fails, so the model can show it', async () => {
+    const told = vi.fn()
+    serveApi({
+      'POST /api/mcp/control/selftest': () => ({ body: { held: 2, total: 2, checks: [{ name: 'a', held: true, detail: '' }, { name: 'b', held: true, detail: '' }] } }),
+    })
+    const { unmount } = render(<HumanControls linkActive juryKeys={0} endpoint="/mcp" onChange={() => {}} onAudit={told} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tester les défenses' }))
+    await vi.waitFor(() => expect(told).toHaveBeenLastCalledWith({ running: false, held: 2, total: 2 }))
+    expect(told).toHaveBeenNthCalledWith(1, { running: true })
+    unmount()
+
+    told.mockClear()
+    serveApi({ 'POST /api/mcp/control/selftest': () => ({ status: 429 }) })
+    render(<HumanControls linkActive juryKeys={0} endpoint="/mcp" onChange={() => {}} onAudit={told} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Tester les défenses' }))
+    await vi.waitFor(() => expect(told).toHaveBeenLastCalledWith(null))
+  })
 })

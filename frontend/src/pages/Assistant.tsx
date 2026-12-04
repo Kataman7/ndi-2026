@@ -8,7 +8,7 @@ import { palette } from './ia/palette'
 import './ia/ia.css'
 import { Ridge } from './ia/Ridge'
 import { localTime, namibHour, phase, windSeconds } from './ia/scene'
-import { World } from './ia/World'
+import { World, type Audit } from './ia/World'
 
 const CALLERS: Record<string, string> = {
   operateur: 'clé opérateur',
@@ -189,10 +189,22 @@ function useSceneClock(real: number) {
 }
 
 // « IA qu'à demander »: every assistant request crosses the line of defense, in plain sight.
-export function Assistant({ tourMs = TOUR_MS }: { tourMs?: number }) {
+export function Assistant({ tourMs = TOUR_MS, auditMs = 9000 }: { tourMs?: number; auditMs?: number }) {
   const { data: feed, error } = usePoll(api.mcpActivity, 2000)
   const { data: info, refresh: refreshInfo } = usePoll(api.mcpInfo, 5000)
   const { data: snap } = usePoll(api.cockpit, 10_000)
+  const { data: desk } = usePoll(api.mcpActions, 3000)
+  const waiting = desk?.actions.filter((a) => a.status === 'en_attente').length ?? 0
+  // The audit of the defences is watched on the model, and stays on screen a few seconds after.
+  const [audit, setAudit] = useState<Audit | null>(null)
+  const [shows, setShows] = useState(0) // how many times something worth watching began on the model
+  const auditOver = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const followAudit = (next: Audit | null) => {
+    clearTimeout(auditOver.current)
+    setAudit(next)
+    if (next && !next.running) auditOver.current = setTimeout(() => setAudit(null), auditMs)
+  }
+  useEffect(() => () => clearTimeout(auditOver.current), [])
   const endpoint = `${location.origin}/mcp`
   const clock = useSceneClock(useNamibHour(snap?.time))
   const { hour } = clock
@@ -265,6 +277,9 @@ export function Assistant({ tourMs = TOUR_MS }: { tourMs?: number }) {
           cut={info?.link_active === false}
           selected={focus}
           onSelect={choose}
+          waiting={waiting}
+          audit={audit}
+          shows={shows}
         />
         <div className="ia-hero-text">
           <h1>Liaison IA</h1>
@@ -279,8 +294,27 @@ export function Assistant({ tourMs = TOUR_MS }: { tourMs?: number }) {
               {env && <li>{Math.round(env.air_temp_c)} °C</li>}
               {env && <li>Vent {Math.round(env.wind_kmh)} km/h</li>}
               {env?.sandstorm && <li className="is-storm">Tempête de sable</li>}
+              {info?.link_active === false && <li className="is-storm">Liaison IA coupée</li>}
+              {waiting > 0 && <li className="is-waiting">{waiting === 1 ? '1 proposition attend' : `${waiting} propositions attendent`}</li>}
               {snap && <li>{snap.vitals.activity === 'marche' ? "L'explorateur marche" : "L'explorateur est au camp"}</li>}
             </ul>
+            {feed && feed.events.length > 0 && (
+              <div
+                className="pulse"
+                role="img"
+                aria-label={`Activité des IA : ${feed.total_calls} demandes, dont ${feed.refusals} refusées`}
+              >
+                {Array.from({ length: Math.max(0, 36 - feed.events.length) }, (_, i) => (
+                  <span key={`quiet-${i}`} className="quiet" />
+                ))}
+                {feed.events
+                  .slice(0, 36)
+                  .reverse()
+                  .map((e) => (
+                    <span key={e.id} className={`tone-${journey(e.outcome).tone}`} style={{ '--h': Math.min(1, 0.45 + Math.log10(1 + e.duration_ms) / 3.5) } as CSSProperties} />
+                  ))}
+              </div>
+            )}
             <div className="ia-clock">
               <label htmlFor="ia-hour">Faites glisser le soleil, ou ce curseur, pour voir le Namib à une autre heure</label>
               <input
@@ -326,6 +360,8 @@ export function Assistant({ tourMs = TOUR_MS }: { tourMs?: number }) {
         juryKeys={info?.jury_keys_active ?? 0}
         endpoint={endpoint}
         onChange={refreshInfo}
+        onAudit={followAudit}
+        onWatch={() => setShows((n) => n + 1)}
       />
 
       <div className="ia-columns">

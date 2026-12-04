@@ -6,7 +6,7 @@ import { along, ROUTES, SITES, stage, toModel } from './geo'
 import { across, CANYON, crests, ELIM, heightAt, land, onPan, PAN } from './land'
 import { actor, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
-import { aloft, cast, closeUp, fromTheSky, grid } from './stage'
+import { aloft, cast, closeUp, downTheLine, fromTheSky, grid } from './stage'
 import { BARRIER, flight, fresh, GATES, heading, onTrack } from './trail'
 
 describe('the model shares the map of the mission', () => {
@@ -326,14 +326,24 @@ describe('the line of defense on the model', () => {
     expect(fromTheSky(false).shift).toBe(0)
   })
 
+  it('watches the audit from behind the relay, looking down the line of gates', () => {
+    const { eye, target, shift } = downTheLine(true)
+    const far = (p: number[]) => Math.hypot(p[0], p[2])
+    expect(far(eye)).toBeGreaterThan(Math.hypot(...GATES[0])) // further from the camp than the relay itself
+    expect(far(target)).toBeLessThan(far(eye)) // and looking toward the camp
+    expect(eye[1]).toBeGreaterThan(heightAt(eye[0], eye[2]) + 0.05)
+    expect(shift).toBeGreaterThan(0)
+    expect(downTheLine(false).shift).toBe(0)
+  })
+
   it('brings the eye close to a checkpoint, above the ground', () => {
-    for (const stop of [0, 3, 6]) {
+    for (const [stop, far] of [[0, 0.56], [3, 0.44], [6, 0.82]]) {
       const [gx, gz] = GATES[stop]
       for (const wide of [true, false]) {
         const { eye, target } = closeUp(stop, wide)
-        expect(Math.hypot(eye[0] - gx, eye[2] - gz)).toBeLessThan(0.6)
+        expect(Math.hypot(eye[0] - gx, eye[2] - gz)).toBeLessThan(1) // a step further back for the tall relay and the wide camp
         expect(eye[1]).toBeGreaterThan(heightAt(eye[0], eye[2]) + 0.05)
-        expect(Math.hypot(target[0] - gx, target[2] - gz)).toBeCloseTo(wide ? 0.11 : 0, 2)
+        expect(Math.hypot(target[0] - gx, target[2] - gz)).toBeCloseTo(wide ? far * 0.25 : 0, 2)
       }
     }
   })

@@ -463,7 +463,7 @@ in vec2 vUv;
 out vec4 colour;
 uniform sampler2D tScene;
 uniform vec2 uSunAt, uTexel;
-uniform float uRays;
+uniform float uRays, uBloom;
 void main() {
   vec2 stride = (uSunAt - vUv) / 28. * .92;
   vec2 uv = vUv;
@@ -481,7 +481,7 @@ void main() {
     vec4 there = texture(tScene, vUv + vec2(cos(turn), sin(turn)) * uTexel * (3. + 2.2 * float(i)));
     glow += there.rgb * there.a;
   }
-  colour = vec4(rays / 28. * 1.7 * uRays + glow / 12. * .7, 1.);
+  colour = vec4((rays / 28. * 1.7 * uRays + glow / 12. * .7) * uBloom, 1.);
 }
 `
 
@@ -494,7 +494,7 @@ in vec2 vUv;
 out vec4 colour;
 uniform sampler2D tScene, tGlow;
 uniform vec2 uTexel;
-uniform float uFocus, uBlur, uTime, uHeat, uHorizon;
+uniform float uFocus, uBlur, uTime, uHeat, uHorizon, uAlert;
 void main() {
   vec2 uv = vUv;
   uv.x += uHeat * .0016 * sin(uv.y * 380. + uTime * 5.) * smoothstep(.07, 0., abs(uv.y - uHorizon));
@@ -511,7 +511,12 @@ void main() {
   vec3 graded = mix(c, c * c * (3. - 2. * c), .32);
   float grey = dot(graded, vec3(.299, .587, .114));
   graded = mix(vec3(grey), graded, 1.14);
-  graded *= mix(.7, 1., smoothstep(1.2, .45, length((vUv - vec2(.5, .6)) * vec2(1.05, 1.5))));
+  float corner = smoothstep(1.2, .45, length((vUv - vec2(.5, .6)) * vec2(1.05, 1.5)));
+  graded *= mix(.7, 1., corner);
+  // The link is cut: the picture turns to red alert, and the red breathes at its edges.
+  float alarm = uAlert * (.75 + .25 * sin(uTime * 3.2));
+  graded = mix(graded, vec3(dot(graded, vec3(.4, .4, .2))) * vec3(1.25, .62, .55), .5 * uAlert);
+  graded += vec3(.38, .03, .02) * alarm * (1. - corner);
   colour = vec4(mix(c, graded, smoothstep(.02, .16, vUv.y)), 1.);
 }
 `

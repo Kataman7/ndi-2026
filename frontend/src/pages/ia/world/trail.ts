@@ -11,7 +11,7 @@ const LAST = STOPS.length - 1
 // From the left of the stage to the camp, with a slight sway, as on the drawn trail.
 export const GATES: Spot[] = STOPS.map((_, i) => {
   const t = i / LAST
-  return stage(-0.53 * (1 - t), -0.3 * (1 - t) + 0.03 * Math.sin(t * Math.PI * 2))
+  return stage(-0.5 * (1 - t), -0.3 * (1 - t) + 0.03 * Math.sin(t * Math.PI * 2))
 })
 
 // A point on the track: 0 at the relay, 1 at the first gate, 6 at the camp.
