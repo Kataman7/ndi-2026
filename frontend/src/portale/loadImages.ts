@@ -41,5 +41,5 @@ export async function loadImages(
       report()
     }
   }
-  return Promise.all(srcs.map(one))
+  return Promise.all(srcs.map((src, i) => one(src, i)))
 }
