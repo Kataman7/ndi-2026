@@ -82,9 +82,12 @@ describe('RobotScene', () => {
     play(3)
     scene.sync(3, 'failed')
     play(3)
+    const before = fake.rendered
     scene.sync(0, 'intro')
-    play(1)
+    expect(() => play(1)).not.toThrow()
+    expect(fake.rendered).toBeGreaterThan(before)
     scene.dispose()
+    expect(fake.loop).toBeNull()
   })
 
   it('turns with a drag and skips frames while the tab is hidden', () => {
@@ -108,6 +111,7 @@ describe('RobotScene', () => {
   it('ignores a host that has no size yet', () => {
     const scene = new RobotScene(document.createElement('div'))
     play(0.2)
+    expect(scene.renderer.setSize).not.toHaveBeenCalled()
     scene.dispose()
   })
 

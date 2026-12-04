@@ -27,7 +27,7 @@ export function Escape() {
         <span className="esc-chip">{record ? `Record : ${record.score} pts · ${'★'.repeat(record.stars)}` : 'Record : —'}</span>
       </div>
       <div className="esc-launch">
-        <div className="k">// ALERTE SÉCURITÉ · ROBOT QrX16</div>
+        <div className="k">{'// ALERTE SÉCURITÉ · ROBOT QrX16'}</div>
         <div className="esc-glitch" data-t="INTRUSION DÉTECTÉE">
           INTRUSION DÉTECTÉE
         </div>

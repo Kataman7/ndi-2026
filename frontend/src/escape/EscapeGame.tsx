@@ -51,6 +51,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
   const cmd = useRef<HTMLInputElement>(null)
   const gameRef = useRef<Game | null>(null)
   const endTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const startButton = useRef<HTMLButtonElement>(null)
 
   const print = useCallback((more: Line[]) => setLines((l) => [...l, ...shown(more)].slice(-400)), [])
   const signal = (toast: string, tone: 'ok' | 'err') => setFx((f) => ({ toast, tone, n: (f?.n ?? 0) + 1 }))
@@ -67,6 +68,10 @@ export function EscapeGame({ onClose, onRecord }: Props) {
   useEffect(() => {
     out.current?.scrollTo?.({ top: out.current.scrollHeight })
   }, [lines])
+
+  useEffect(() => {
+    if (phase === 'intro') startButton.current?.focus({ preventScroll: true })
+  }, [phase])
 
   /** Every server answer goes through here: the server's game state is the truth. */
   const apply = useCallback(
@@ -293,7 +298,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
             ✕
           </button>
         </div>
-        <div className="esc-out" ref={out} aria-live="polite" onClick={() => cmd.current?.focus({ preventScroll: true })}>
+        <div className="esc-out" ref={out} aria-live="polite">
           {lines.map((l) =>
             l.cls === 'cmd' ? (
               <div key={l.id} className="cmd">
@@ -356,7 +361,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
       {(phase === 'intro' || phase === 'boot') && (
         <div className="esc-over">
           <div className="esc-card">
-            <div className="k">// LIAISON SATELLITE · BASE NAMIB · PRIORITÉ ABSOLUE</div>
+            <div className="k">{'// LIAISON SATELLITE · BASE NAMIB · PRIORITÉ ABSOLUE'}</div>
             <div className="esc-glitch" data-t="QrX16 SOUS ATTAQUE">
               QrX16 SOUS ATTAQUE
             </div>
@@ -387,7 +392,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
                 Connexion impossible ({error}). Réessayez.
               </p>
             )}
-            <button type="button" className="main" disabled={phase === 'boot'} onClick={() => void takeControl()} autoFocus>
+            <button type="button" className="main" disabled={phase === 'boot'} onClick={() => void takeControl()} ref={startButton}>
               ▶ PRENDRE LE CONTRÔLE
             </button>
             <button type="button" className="ghost" onClick={onClose}>
@@ -403,6 +408,8 @@ export function EscapeGame({ onClose, onRecord }: Props) {
 }
 
 function Ending({ game, onReplay, onClose }: { game: Game; onReplay: () => void; onClose: () => void }) {
+  const replay = useRef<HTMLButtonElement>(null)
+  useEffect(() => replay.current?.focus({ preventScroll: true }), [])
   const won = game.status === 'won'
   const end = game.ending
   const stars = end?.stars ?? 0
@@ -445,14 +452,14 @@ function Ending({ game, onReplay, onClose }: { game: Game; onReplay: () => void;
             <small>score</small>
           </div>
         </div>
-        <button type="button" className="main" onClick={onReplay} autoFocus>
+        <button type="button" className="main" onClick={onReplay} ref={replay}>
           ↻ REJOUER
         </button>
         <button type="button" className="ghost" onClick={onClose}>
           ⟵ Retour au cockpit
         </button>
         <div className="esc-learn">
-          <div className="k">// CE QUE VOUS AVEZ APPRIS</div>
+          <div className="k">{'// CE QUE VOUS AVEZ APPRIS'}</div>
           {end?.lessons.map((l, i) => (
             <details key={l.name} open={i === 0 && l.reached}>
               <summary>

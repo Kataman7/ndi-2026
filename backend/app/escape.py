@@ -38,6 +38,18 @@ Outcome = Literal[
 ]
 
 
+# The network puzzle: the camp is 10.0.0.x, one outsider uploads the virus.
+TRAFFIC_LOG = (
+    "# trafic réseau vers QrX16 (10.0.0.9) · réseau du camp : 10.0.0.x\n"
+    "10.0.0.2    -> 10.0.0.9  GET  /telemetrie           200\n"
+    "10.0.0.5    -> 10.0.0.9  GET  /batterie             200\n"
+    "10.0.0.2    -> 10.0.0.9  GET  /gps                  200\n"
+    "172.16.99.8 -> 10.0.0.9  POST /cmd VIRUS_UPLOAD     200\n"
+    "10.0.0.5    -> 10.0.0.9  GET  /telemetrie           200"
+)
+ATTACKER_IP = next(line.split()[0] for line in TRAFFIC_LOG.splitlines() if "VIRUS_UPLOAD" in line)
+
+
 @dataclass(frozen=True)
 class Stage:
     module: str
@@ -87,7 +99,7 @@ STAGES: tuple[Stage, ...] = (
             "Repérer une adresse inattendue dans les journaux est la base de la détection d'intrusion. "
             "Un pare-feu avec une liste blanche d'adresses aurait bloqué l'attaque."
         ),
-        answers=frozenset({"172.16.99.8"}),
+        answers=frozenset({ATTACKER_IP}),
     ),
     Stage(
         module="BRAS",
@@ -157,15 +169,7 @@ FILES: dict[str, GameFile] = {
         "  (chiffrement : César, décalage +3)\n\n"
         "Outil disponible : cesar <texte> <décalage>",
     ),
-    "trafic.log": GameFile(
-        1,
-        "# trafic réseau vers QrX16 (10.0.0.9) · réseau du camp : 10.0.0.x\n"
-        "10.0.0.2    -> 10.0.0.9  GET  /telemetrie           200\n"
-        "10.0.0.5    -> 10.0.0.9  GET  /batterie             200\n"
-        "10.0.0.2    -> 10.0.0.9  GET  /gps                  200\n"
-        "172.16.99.8 -> 10.0.0.9  POST /cmd VIRUS_UPLOAD     200\n"
-        "10.0.0.5    -> 10.0.0.9  GET  /telemetrie           200",
-    ),
+    "trafic.log": GameFile(1, TRAFFIC_LOG),
     "mail_urgent.txt": GameFile(
         2,
         "De     : support@qg-namib.org.verif-compte.xyz\n"
