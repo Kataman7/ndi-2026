@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type BodyHealth, type BodyHistoryPoint, type EmergencyEvent, type Sos } from '../api'
+import { api, type BodyHealth, type BodyHistoryPoint, type BodyWeather, type EmergencyEvent, type Sos } from '../api'
 
-const POLL_MS = 2_000
+const POLL_MS = 1_500
 const STREAM_URL = '/api/v1/health/stream'
 
 type StreamState = {
@@ -9,17 +9,19 @@ type StreamState = {
   history: BodyHistoryPoint[]
   sosLog: Sos[]
   emergencyHistory: EmergencyEvent[]
+  streamWeather: BodyWeather | null
   error: string | null
   streamMode: 'sse' | 'polling'
   refresh: () => Promise<void>
 }
 
-// Real-time EventSource stream (/api/v1/health/stream) with automatic polling fallback.
+// Real-time EventSource stream (/api/v1/health/stream, 1.0s) with automatic polling fallback.
 export function useHealthStream(): StreamState {
   const [data, setData] = useState<BodyHealth | null>(null)
   const [history, setHistory] = useState<BodyHistoryPoint[]>([])
   const [sosLog, setSosLog] = useState<Sos[]>([])
   const [emergencyHistory, setEmergencyHistory] = useState<EmergencyEvent[]>([])
+  const [streamWeather, setStreamWeather] = useState<BodyWeather | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [streamMode, setStreamMode] = useState<'sse' | 'polling'>('polling')
   const sseActive = useRef(false)
@@ -74,6 +76,7 @@ export function useHealthStream(): StreamState {
               history: BodyHistoryPoint[]
               emergency_history?: EmergencyEvent[]
               sos?: Sos[]
+              weather?: BodyWeather
             }
             sseActive.current = true
             setStreamMode('sse')
@@ -81,6 +84,7 @@ export function useHealthStream(): StreamState {
             setHistory(payload.history)
             if (payload.emergency_history) setEmergencyHistory(payload.emergency_history)
             if (payload.sos) setSosLog(payload.sos)
+            if (payload.weather) setStreamWeather(payload.weather)
             setError(null)
           } catch {
             // ignore malformed frame and let next frame recover
@@ -108,5 +112,5 @@ export function useHealthStream(): StreamState {
     }
   }, [fetchSnapshot])
 
-  return { data, history, sosLog, emergencyHistory, error, streamMode, refresh: fetchSnapshot }
+  return { data, history, sosLog, emergencyHistory, streamWeather, error, streamMode, refresh: fetchSnapshot }
 }

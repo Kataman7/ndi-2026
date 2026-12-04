@@ -77,6 +77,14 @@ function serveBody(start: State = bodyHealth, log: Sos[] = []) {
       state = json(init).scenario_id === 'snakebite' ? snakebite : bodyHealth
       return { body: state }
     },
+    'POST /api/v1/scenarios/random': () => {
+      state = snakebite
+      return { body: state }
+    },
+    'POST /api/v1/scenarios/auto': (init) => {
+      state = { ...state, auto_simulation: json(init).enabled, next_scenario_in_s: json(init).enabled ? 25 : null }
+      return { body: state }
+    },
     'POST /api/bodyhealth/reset': () => {
       state = bodyHealth
       return { body: state }
@@ -330,7 +338,19 @@ describe('<BodyHealth />', () => {
     expect(series()).toEqual(['spo2', 'body_temp', 'hydration'])
     expect(container.querySelector('[data-series="spo2"]')?.getAttribute('d')).toMatch(/^M[\d.]+ [\d.]+ L/)
     fireEvent.click(screen.getByRole('tab', { name: 'Scénarios' }))
-    expect(await screen.findByText('Choisir une situation à simuler')).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Aléatoire' })).toBeTruthy()
+  })
+
+  it('triggers a random scenario and toggles automatic simulation', async () => {
+    const { posted } = serveBody()
+    render(<BodyHealth />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Aléatoire' }))
+    await vi.waitFor(() => expect(posted('/api/v1/scenarios/random')).toHaveLength(1))
+    expect(await screen.findByText('Scénario aléatoire lancé.')).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Auto :/ }))
+    await vi.waitFor(() => expect(posted('/api/v1/scenarios/auto')).toEqual([{ enabled: true, interval_s: 25 }]))
+    expect(await screen.findByText('Auto : ON (25 s)')).toBeTruthy()
   })
 
   it('waits for telemetry before drawing the chart', async () => {

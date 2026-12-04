@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import secrets
 import threading
 from collections.abc import Mapping
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.bodyguard.core.config import ESCALATION_COUNTDOWN
 from app.bodyguard.data.incidents import INCIDENTS, ZONE_STRUCTURES, IncidentType, Severity, Zone
@@ -141,6 +143,10 @@ class InMemoryStateRepository:
         self.custom_telemetry: TelemetryIn | None = None
         self.scenario_id: str | None = None
         self.scenario_since: datetime | None = None
+        raw_auto = os.getenv("BODYGUARD_AUTO_SIM", "").strip()
+        self.auto_simulation: bool = raw_auto == "1" if raw_auto else not bool(os.getenv("PYTEST_CURRENT_TEST"))
+        self.auto_interval_s: int = 25
+        self.next_random_at: datetime | None = None
         self.reports: dict[str, ManualReport] = {}
         self.active: dict[str, Incident] = {}
         self.resolved: set[str] = set()
@@ -187,6 +193,40 @@ class InMemoryStateRepository:
             self.scenario_since = at if scenario_id else None
             self.active.clear()
             self.resolved.clear()
+            if self.auto_simulation:
+                self.next_random_at = at + timedelta(seconds=self.auto_interval_s)
+
+    def start_random_scenario(self, at: datetime) -> str:
+        """Pick and start a random scenario (different from current when possible)."""
+        with self.lock:
+            choices = [k for k in SCENARIOS if k != self.scenario_id] or list(SCENARIOS)
+            chosen = secrets.choice(choices)
+            self.start(chosen, at)
+            return chosen
+
+    def set_auto_simulation(self, enabled: bool, interval_s: int, at: datetime) -> None:
+        with self.lock:
+            self.auto_simulation = enabled
+            self.auto_interval_s = interval_s
+            self.next_random_at = (at + timedelta(seconds=interval_s)) if enabled else None
+
+    def maybe_advance_auto_simulation(self, at: datetime) -> str | None:
+        """Advance to a random scenario when the auto-simulation timer elapses."""
+        with self.lock:
+            if not self.auto_simulation or self.custom_telemetry is not None:
+                return None
+            if self.next_random_at is None:
+                self.next_random_at = at + timedelta(seconds=self.auto_interval_s)
+                return None
+            if at >= self.next_random_at:
+                return self.start_random_scenario(at)
+            return None
+
+    def next_scenario_in_s(self, at: datetime) -> int | None:
+        with self.lock:
+            if not self.auto_simulation or self.next_random_at is None:
+                return None
+            return max(0, int((self.next_random_at - at).total_seconds() + 0.999))
 
     def reset(self, at: datetime, lat: float, lon: float) -> None:
         """Reset transient demo/manual state while keeping SOS and emergency history."""
@@ -199,6 +239,8 @@ class InMemoryStateRepository:
             self.reports.clear()
             self.active.clear()
             self.resolved.clear()
+            if self.auto_simulation:
+                self.next_random_at = at + timedelta(seconds=self.auto_interval_s)
             self.add_emergency_event(
                 at=at,
                 kind="reset",

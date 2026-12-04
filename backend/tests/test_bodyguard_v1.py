@@ -162,9 +162,34 @@ def test_sse_stream_emits_summary_history_and_emergency_history(client):
         lines = [line for line in resp.iter_lines() if line.startswith("data: ")]
     assert len(lines) == 2
     payload = json.loads(lines[0].removeprefix("data: "))
-    assert set(payload) >= {"summary", "history", "emergency_history", "sos"}
+    assert set(payload) >= {"summary", "history", "emergency_history", "sos", "weather"}
     assert payload["summary"]["explorer_id"] == "EXP-NAMIB"
     assert len(payload["history"]) == 24
+
+
+def test_random_scenarios_and_auto_simulation_engine(client, clock):
+    from app.bodyguard.services.state_service import _live_jitter
+    from app.simulator import Vitals
+
+    # Trigger random scenario manually
+    first = client.post("/api/v1/scenarios/random").json()
+    assert first["scenario_id"] is not None
+    second = client.post("/api/bodyhealth/scenario/random").json()
+    assert second["scenario_id"] != first["scenario_id"]
+
+    # Enable auto-simulation every 10 seconds and advance the clock
+    auto_on = client.post("/api/v1/scenarios/auto", json={"enabled": True, "interval_s": 10}).json()
+    assert auto_on["auto_simulation"] is True and auto_on["next_scenario_in_s"] == 10
+    clock.now += timedelta(seconds=10)
+    next_summary = client.get("/api/v1/health/summary").json()
+    assert next_summary["scenario_id"] != second["scenario_id"]
+    assert next_summary["next_scenario_in_s"] == 10
+
+    auto_off = client.post("/api/bodyhealth/scenario/auto", json={"enabled": False}).json()
+    assert auto_off["auto_simulation"] is False and auto_off["next_scenario_in_s"] is None
+
+    v, r, sc = _live_jitter(Vitals(75, 36.8, 80, 98, "marche"), 18, 70)
+    assert 35 <= v.heart_rate_bpm <= 210 and 8 <= r <= 44 and 0 <= sc <= 100
 
 
 def test_weather_openweathermap_open_meteo_and_offline_fallback(client, monkeypatch, logger):

@@ -11,6 +11,7 @@ from app import textmode
 from app.bodyguard.core.config import MAX_HISTORY_POINTS
 from app.bodyguard.data.anatomy_catalog import search_structures
 from app.bodyguard.schemas.health import (
+    AutoSimIn,
     BodyHealth,
     EmergencyEvent,
     HistoryPoint,
@@ -29,7 +30,9 @@ from app.bodyguard.services.state_service import (
     build_summary,
     handle_ack_incident,
     handle_ack_sos,
+    handle_auto_simulation,
     handle_custom_telemetry,
+    handle_random_scenario,
     handle_report,
     handle_reset,
     handle_resolve_incident,
@@ -111,6 +114,16 @@ def get_scenarios() -> list[ScenarioOut]:
 @router.post("/scenarios")
 def start_scenario(data: ScenarioIn, request: Request, now: Now, log: Log) -> BodyHealth:
     return handle_scenario(data, request, now, log)
+
+
+@router.post("/scenarios/random")
+def start_random_scenario(request: Request, now: Now, log: Log) -> BodyHealth:
+    return handle_random_scenario(request, now, log)
+
+
+@router.post("/scenarios/auto")
+def toggle_auto_simulation(data: AutoSimIn, request: Request, now: Now, log: Log) -> BodyHealth:
+    return handle_auto_simulation(data, request, now, log)
 
 
 @router.post("/demo/reset")

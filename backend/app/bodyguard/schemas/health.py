@@ -124,6 +124,8 @@ class BodyHealth(BaseModel):
     lat: float
     lon: float
     scenario_id: str | None
+    auto_simulation: bool = False
+    next_scenario_in_s: int | None = None
     custom_active: bool = False
     metrics: list[Metric]
     zones: dict[Zone, Status]
@@ -172,6 +174,11 @@ class TelemetryIn(BaseModel):
 
 class ScenarioIn(BaseModel):
     scenario_id: str | None = None
+
+
+class AutoSimIn(BaseModel):
+    enabled: bool
+    interval_s: int = Field(default=25, ge=5, le=300)
 
 
 class SosIn(BaseModel):

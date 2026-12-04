@@ -22,9 +22,9 @@ const TOAST_MS = 3_500
 // BODYGUARD / bodyHealth: 3D-first layout (290px Left · minmax(0, 1fr) Borderless 3D Hero · 330px Right)
 // driven by EventSource SSE (/api/v1/health/stream) with automatic polling fallback.
 export function BodyHealth() {
-  const { data, history, sosLog, emergencyHistory, error, streamMode, refresh } = useHealthStream()
+  const { data, history, sosLog, emergencyHistory, streamWeather, error, streamMode, refresh } = useHealthStream()
   const { data: scenarios } = usePoll(api.bodyScenarios, 300_000)
-  const weather = usePoll(api.bodyWeather, 60_000)
+  const weather = usePoll(api.bodyWeather, 15_000)
   const [busy, setBusy] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const [leftTab, setLeftTab] = useState<'scenarios' | 'trends'>('scenarios')
@@ -124,7 +124,7 @@ export function BodyHealth() {
             }
             onOpenCustom={() => setCustomOpen(true)}
           />
-          <WeatherWidget weather={weather.data} error={weather.error} onRefresh={weather.refresh} />
+          <WeatherWidget weather={streamWeather ?? weather.data} error={weather.error} onRefresh={weather.refresh} />
           <section className="bh-panel">
             <div className="bh-tabs" role="tablist" aria-label="Démo et tendances">
               <button
@@ -148,8 +148,17 @@ export function BodyHealth() {
               <ScenarioPanel
                 scenarios={scenarios ?? []}
                 activeId={data.scenario_id}
+                autoSim={Boolean(data.auto_simulation)}
+                nextInS={data.next_scenario_in_s ?? null}
                 busy={busy}
                 onStart={(id) => run(() => api.startBodyScenario(id), 'Scénario lancé.')}
+                onRandom={() => run(api.randomBodyScenario, 'Scénario aléatoire lancé.')}
+                onToggleAuto={(enabled) =>
+                  run(
+                    () => api.setAutoSimulation(enabled),
+                    enabled ? 'Simulation aléatoire activée.' : 'Simulation aléatoire désactivée.',
+                  )
+                }
                 onStop={() => run(() => api.startBodyScenario(null), 'Scénario arrêté.')}
                 onReset={() => run(api.resetBody, 'Retour aux capteurs réels.')}
               />

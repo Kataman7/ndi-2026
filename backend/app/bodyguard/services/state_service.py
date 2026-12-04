@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import secrets
 from collections.abc import AsyncIterator
 from datetime import datetime
 from typing import Literal
@@ -16,6 +18,7 @@ from app.bodyguard.core.repository import InMemoryStateRepository
 from app.bodyguard.data.incidents import IncidentType
 from app.bodyguard.data.scenarios import SCENARIOS, Scenario
 from app.bodyguard.schemas.health import (
+    AutoSimIn,
     BodyHealth,
     HistoryPoint,
     Incident,
@@ -41,9 +44,12 @@ from app.bodyguard.services.risk_service import (
     compute_zones,
     overall_risk,
 )
+from app.bodyguard.services.weather_service import get_weather_advisory
 from app.deps import Clock
 from app.logs import Logger
 from app.simulator import Simulator, Vitals
+
+_RNG = secrets.SystemRandom()
 
 ALERT_KIND: dict[IncidentType, str] = {"heatstroke": "heat_stroke", "dehydration": "dehydration", "snakebite": "snake"}
 
@@ -116,10 +122,35 @@ def send_sos(
     return sos
 
 
+def _live_jitter(vitals: Vitals, resp_rate: int, activity_score: int) -> tuple[Vitals, int, int]:
+    """Add subtle second-by-second physiological fluctuations in live runtime."""
+    hr = max(35, min(210, vitals.heart_rate_bpm + _RNG.randint(-2, 2)))
+    temp = round(max(33.0, min(43.0, vitals.body_temp_c + _RNG.choice((-0.1, 0.0, 0.0, 0.1)))), 1)
+    spo2 = max(75, min(100, vitals.spo2_pct + _RNG.choice((-1, 0, 0, 0, 1))))
+    hydr = round(max(10.0, min(100.0, vitals.hydration_pct + _RNG.choice((-0.2, 0.0, 0.2)))), 1)
+    resp = max(8, min(44, resp_rate + _RNG.choice((-1, 0, 0, 1))))
+    score = max(0, min(100, activity_score + _RNG.randint(-3, 3)))
+    return (
+        Vitals(
+            heart_rate_bpm=hr,
+            body_temp_c=temp,
+            hydration_pct=hydr,
+            spo2_pct=spo2,
+            activity=vitals.activity,
+        ),
+        resp,
+        score,
+    )
+
+
 def build_summary(request: Request, at: datetime, log: Logger) -> BodyHealth:
     """Build complete unified BODYGUARD health summary, running hybrid detection and 15s escalation."""
     state = request.app.state
     repo: InMemoryStateRepository = state.care
+    triggered = repo.maybe_advance_auto_simulation(at)
+    if triggered:
+        log.info("scénario aléatoire", component="bodyhealth", scenario=triggered)
+
     connected, missing = repo.read_sensor()
     snap = state.sim.snapshot(at)
     scenario = repo.scenario()
@@ -136,6 +167,9 @@ def build_summary(request: Request, at: datetime, log: Logger) -> BodyHealth:
         )
     else:
         vitals, resp_rate, activity_score = apply_custom_telemetry(snap.vitals, custom)
+
+    if custom is None and not os.getenv("PYTEST_CURRENT_TEST"):
+        vitals, resp_rate, activity_score = _live_jitter(vitals, resp_rate, activity_score)
 
     metrics = assess_vitals(vitals, connected, missing)
     resp_val: int | None = resp_rate if connected else None
@@ -193,6 +227,8 @@ def build_summary(request: Request, at: datetime, log: Logger) -> BodyHealth:
         lat=snap.position.lat,
         lon=snap.position.lon,
         scenario_id=repo.scenario_id,
+        auto_simulation=repo.auto_simulation,
+        next_scenario_in_s=repo.next_scenario_in_s(at),
         custom_active=custom is not None,
         metrics=metrics,
         zones=zone_map,
@@ -299,6 +335,27 @@ def handle_scenario(data: ScenarioIn, request: Request, clock: Clock, log: Logge
     return build_summary(request, clock(), log)
 
 
+def handle_random_scenario(request: Request, clock: Clock, log: Logger) -> BodyHealth:
+    repo: InMemoryStateRepository = request.app.state.care
+    at = clock()
+    chosen = repo.start_random_scenario(at)
+    log.info("scénario aléatoire déclenché", component="bodyhealth", scenario=chosen)
+    return build_summary(request, at, log)
+
+
+def handle_auto_simulation(data: AutoSimIn, request: Request, clock: Clock, log: Logger) -> BodyHealth:
+    repo: InMemoryStateRepository = request.app.state.care
+    at = clock()
+    repo.set_auto_simulation(data.enabled, data.interval_s, at)
+    log.info(
+        "simulation automatique",
+        component="bodyhealth",
+        enabled=data.enabled,
+        interval_s=data.interval_s,
+    )
+    return build_summary(request, at, log)
+
+
 def handle_reset(request: Request, clock: Clock, log: Logger) -> BodyHealth:
     at = clock()
     snap = request.app.state.sim.snapshot(at)
@@ -352,11 +409,13 @@ async def sse_stream(
             at = clock()
             summary = build_summary(request, at, log)
             history = build_history(request, at, points=24)
+            weather = get_weather_advisory(request.app.state.sim, at, log, default_live=True)
             payload = {
                 "summary": summary.model_dump(mode="json"),
                 "history": [p.model_dump(mode="json") for p in history],
                 "emergency_history": [e.model_dump(mode="json") for e in summary.emergency_history],
                 "sos": [s.model_dump(mode="json") for s in repo.history()],
+                "weather": weather.model_dump(mode="json"),
             }
             sent += 1
             yield f"id: {sent}\ndata: {json.dumps(payload)}\n\n"

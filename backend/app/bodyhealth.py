@@ -11,6 +11,7 @@ from app import textmode
 from app.bodyguard.core.config import HISTORY_STEP, MAX_HISTORY_POINTS, ZONES
 from app.bodyguard.core.repository import InMemoryStateRepository
 from app.bodyguard.schemas.health import (
+    AutoSimIn,
     BodyHealth,
     HistoryPoint,
     Incident,
@@ -34,7 +35,9 @@ from app.bodyguard.services.state_service import (
     build_summary,
     handle_ack_incident,
     handle_ack_sos,
+    handle_auto_simulation,
     handle_custom_telemetry,
+    handle_random_scenario,
     handle_report,
     handle_reset,
     handle_resolve_incident,
@@ -143,6 +146,18 @@ def scenarios() -> list[ScenarioOut]:
 def start_scenario(data: ScenarioIn, request: Request, now: Now, log: Log) -> BodyHealth:
     """Start a demo scenario, or stop it with `{"scenario_id": null}`."""
     return handle_scenario(data, request, now, log)
+
+
+@router.post("/scenario/random")
+def random_scenario(request: Request, now: Now, log: Log) -> BodyHealth:
+    """Trigger a random demo scenario immediately."""
+    return handle_random_scenario(request, now, log)
+
+
+@router.post("/scenario/auto")
+def auto_scenario(data: AutoSimIn, request: Request, now: Now, log: Log) -> BodyHealth:
+    """Toggle automatic random scenario rotation."""
+    return handle_auto_simulation(data, request, now, log)
 
 
 @router.post("/reset")

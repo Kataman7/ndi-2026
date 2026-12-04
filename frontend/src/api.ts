@@ -137,6 +137,8 @@ export type BodyHealth = {
   lat: number
   lon: number
   scenario_id: string | null
+  auto_simulation?: boolean
+  next_scenario_in_s?: number | null
   custom_active?: boolean
   metrics: BodyMetric[]
   zones: Partial<Record<BodyZone, MetricStatus>>
@@ -323,6 +325,9 @@ export const api = {
   bodyScenarios: () => req<BodyScenario[]>('/api/bodyhealth/scenarios'),
   bodyWeather: () => req<BodyWeather>('/api/v1/weather/current'),
   startBodyScenario: (scenario_id: string | null) => post<BodyHealth>('/api/bodyhealth/scenario', { scenario_id }),
+  randomBodyScenario: () => post<BodyHealth>('/api/v1/scenarios/random'),
+  setAutoSimulation: (enabled: boolean, interval_s = 25) =>
+    post<BodyHealth>('/api/v1/scenarios/auto', { enabled, interval_s }),
   resetBody: () => post<BodyHealth>('/api/bodyhealth/reset'),
   ackIncident: (id: string) => post<Incident>(`/api/bodyhealth/incidents/${encodeURIComponent(id)}/ack`),
   resolveIncident: (id: string) => post<Incident>(`/api/bodyhealth/incidents/${encodeURIComponent(id)}/resolve`),
