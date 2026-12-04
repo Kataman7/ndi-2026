@@ -20,6 +20,7 @@ from app import (
     checklist,
     cockpit,
     detective,
+    escape,
     hq,
     incidents,
     mcp,
@@ -82,11 +83,12 @@ def create_app(
     app.state.wearable = bodyhealth.WearableStore()
     app.state.care = bodyhealth_care.CareStore()
     app.state.detective = DecisionJournal(detective_db)
+    app.state.escape = escape.EscapeStore()
     app.state.started = time.monotonic()
 
     middleware.install(app)
     # One router per workstream. Keep the SPA catch-all route below last.
-    for module in (admin, cockpit, alerts, checklist, detective, vigilance, bodyhealth, hq, incidents, mcp):
+    for module in (admin, cockpit, alerts, checklist, detective, vigilance, bodyhealth, escape, hq, incidents, mcp):
         app.include_router(module.router)
 
     @app.get("/api/health", tags=["meta"])
