@@ -85,7 +85,7 @@
 .namib-basemaps a { text-decoration: none; }
 .namib-basemaps-desktop { display: flex; align-items: center; }
 .namib-basemaps-phone, .namib-map-destination { display: none; }
-.namib .namib-scout-reports, .namib .namib-map-destination {
+.namib .namib-scout-reports {
   position: absolute; z-index: 500; align-items: center; justify-content: center; gap: 6px;
   min-height: 44px; padding: 0 11px; border: 0; border-radius: 9px;
   box-shadow: 0 3px 10px #20342028; font-size: 13px; font-weight: 780;
@@ -262,7 +262,7 @@
   .namib-view-switch button { min-height: 44px; padding: 3px 8px; font-size: 11px; }
   .namib-sim { font-size: 10px; padding: 5px 7px; gap: 4px; }
   .namib .namib-workspace { display: flex; flex-direction: column; height: auto; min-height: 0; }
-  .namib-map-shell { position: relative; min-height: 340px; height: 54dvh; max-height: 500px; }
+  .namib-map-shell { position: relative; min-height: 333px; height: 51dvh; max-height: 500px; }
   .namib-map-shell.is-expanded { height: 75dvh; max-height: none; }
   .namib-basemaps { top: 9px; right: 9px; }
   .namib-basemaps button, .namib-basemaps a { padding-inline: 6px; font-size: 11px; }
@@ -280,9 +280,13 @@
   .namib-fleet-art { grid-row: auto; height: 24px; }
   .namib-fleet-battery { grid-column: auto; grid-row: auto; font-size: 11px; }
   .namib-fleet-battery svg { display: none; }
-  .namib .namib-map-destination { display: inline-flex; left: 9px; bottom: 61px; color: #fffdf4; background: var(--pine); }
+  .namib .namib-map-destination {
+    display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 44px;
+    margin: 8px 9px 4px; border: 0; border-radius: 9px;
+    color: #fffdf4; background: var(--pine); font-weight: 780;
+  }
   .namib .namib-scout-reports { left: 9px; right: auto; top: 61px; bottom: auto; }
-  .namib-pick-hint { left: 9px; bottom: 111px; transform: none; max-width: calc(100% - 71px); }
+  .namib-pick-hint { left: 9px; bottom: 60px; transform: none; max-width: calc(100% - 71px); }
   .namib-map-tools { right: 9px; bottom: 33px; gap: 4px; }
   .namib-map-tools button { width: 44px; height: 44px; }
   .namib-map-tools .namib-map-expand { display: grid; }

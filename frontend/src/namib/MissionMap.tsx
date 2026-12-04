@@ -310,7 +310,7 @@ export function MissionMap(props: MissionMapProps) {
     const view = latLngBounds(points)
     instance.fitBounds(view, {
       paddingTopLeft: width > 720 ? [345, 110] : [24, 100],
-      paddingBottomRight: width > 720 ? [120, 75] : [45, 90],
+      paddingBottomRight: width > 720 ? [120, 75] : [45, 52],
       maxZoom: width > 720 ? 14 : 13.5,
       animate: false,
     })
@@ -364,7 +364,7 @@ export function MissionMap(props: MissionMapProps) {
     else leaflet.current?.zoomOut()
   }
 
-  return (
+  return <>
     <div id="namib-expedition-map" className={`namib-map-shell${expanded ? ' is-expanded' : ''}${props.picker ? ' is-picking' : ''}${remoteVisible ? ' is-google' : ''}`}>
       <div ref={container} className="namib-map" role="region" aria-hidden={remoteVisible} aria-label="Interactive expedition map" />
       {googleMode === 'satellite' && googleKey && <GoogleSatelliteMap {...props} apiKey={googleKey} ref={googleControls}
@@ -438,11 +438,6 @@ export function MissionMap(props: MissionMapProps) {
           <Icon name={expanded ? 'collapse' : 'expand'} />
         </button>
       </div>
-      {props.onPickDestination && <button type="button" className="namib-map-destination" lang="fr"
-        aria-label={props.picker ? 'Annuler le point sur la carte' : 'Choisir une destination sur la carte'}
-        aria-pressed={Boolean(props.picker)} onClick={props.onPickDestination}>
-        <Icon name={props.picker ? 'close' : 'pin'} size={17} /> {props.picker ? 'Annuler' : 'Destination'}
-      </button>}
       {Boolean(props.discovered?.length) && (
         <button type="button" className="namib-scout-reports" lang="fr" onClick={props.onHazards}>
           <Icon name="alert" size={17} /> {props.discovered?.length} {props.discovered?.length === 1 ? 'signalement' : 'signalements'}
@@ -460,5 +455,10 @@ export function MissionMap(props: MissionMapProps) {
         </> : <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap contributors</a>}
       </div>}
     </div>
-  )
+    {props.onPickDestination && <button type="button" className="namib-map-destination" lang="fr"
+      aria-label={props.picker ? 'Annuler le point sur la carte' : 'Choisir une destination sur la carte'}
+      aria-pressed={Boolean(props.picker)} onClick={props.onPickDestination}>
+      <Icon name={props.picker ? 'close' : 'pin'} size={17} /> {props.picker ? 'Annuler' : 'Choisir une destination'}
+    </button>}
+  </>
 }
