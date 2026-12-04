@@ -44,3 +44,7 @@ it('declines invalid positions and too-short off-track trips', () => {
   expect(planDestination([85, camp[1]], true)).toBeNull()
   expect(planDestination(camp, true)).toBeNull()
 })
+
+it('keeps the starting point immutable', () => {
+  expect(Object.isFrozen(camp)).toBe(true)
+})

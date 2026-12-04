@@ -25,16 +25,23 @@ const edges = (Object.keys(routes) as RouteId[]).flatMap((id) => {
   })
 })
 
-function snap(point: Coordinate) {
-  return edges.map((edge) => {
+type Snap = { edge: Edge; fraction: number; position: Coordinate; offset: number }
+
+function snap(point: Coordinate): Snap {
+  // Keep the nearest projection while walking the edges, instead of building
+  // one object per edge and sorting the whole array for a single minimum.
+  let best: Snap | null = null
+  for (const edge of edges) {
     const dy = edge.to[0] - edge.from[0]
     const dx = (edge.to[1] - edge.from[1]) * longitudeScale
     const projection = ((point[0] - edge.from[0]) * dy + (point[1] - edge.from[1]) * longitudeScale * dx)
       / (dx * dx + dy * dy)
     const fraction = Math.max(0, Math.min(1, projection))
     const position = fraction === 0 ? edge.from : fraction === 1 ? edge.to : interpolate(edge.from, edge.to, fraction)
-    return { edge, fraction, position, offset: distance(point, position) }
-  }).sort((a, b) => a.offset - b.offset)[0]
+    const offset = distance(point, position)
+    if (!best || offset < best.offset) best = { edge, fraction, position, offset }
+  }
+  return best!
 }
 
 function search(destination: Coordinate, graph: Edge[], profile: Profile) {
