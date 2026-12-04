@@ -59,10 +59,6 @@ export const observation = {
   time: '14:26:14',
   position: routes['access-road'].points[4],
   title: 'Possible snake ahead',
-  receipts: [
-    { id: 'rx-001', observationId: 'obs-001', time: '14:26:14' },
-    { id: 'rx-002', observationId: 'obs-001', time: '14:26:16' },
-  ],
 } as const
 
 export function makeTrack(points: Coordinate[]) {
