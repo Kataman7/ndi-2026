@@ -32,7 +32,9 @@ export type Stage = {
   sway(px: number): void
   rest(asleep: boolean): void
   signal(request: Signal): void // a request leaves the relay
+  insist(): void // the person asked for the model: never give it up for being slow
   focus(stop: number | null): void // fly to a checkpoint, or back home
+  overview(on: boolean): void // rise above the model and look at it as a map, north up
   dispose(): void
 }
 
@@ -46,6 +48,14 @@ const GRID = 300
 const REACH = 10
 const NOON_LIT = hexToRgb('#f4a85f')
 const FRAME_MS = 30 // the pieces move at about thirty pictures a second
+const PIXELS = 1_600_000 // no more than this many to shade, whatever the screen
+const SLOW_S = 0.12 // a picture that takes longer than this is a slow one
+
+export type Hooks = {
+  onPins: (pins: Pins) => void
+  onSlow: () => void // the device cannot keep up, even with the lighter model
+  insist: boolean
+}
 
 // A flat grid, finer near the middle of the stage; the graphics card lifts it into relief.
 export function grid(size = GRID): { position: Float32Array; cell: Float32Array; index: Uint32Array } {
@@ -99,11 +109,19 @@ export function cast(seconds: number, walking: boolean) {
 }
 
 const LAMPS = { camp: [0.093, 0.032, 0.014], rover: 0.078, scout: 0.06 }
+// Seen from the sky, north up like the mission map: the camp, both destinations, the routes.
+export function fromTheSky(wide: boolean) {
+  const x = (SITES.dune[0] + SITES.canyon[0]) / 2
+  const z = (SITES.dune[1] + SITES.canyon[1]) / 2 - 0.2
+  // Not quite from the zenith: standing a little to the south keeps the north at the top.
+  return { eye: [x, 11, z + 0.8], target: [x, 0, z], shift: wide ? 0.4 : 0, clear: 1 }
+}
+
 const FLIGHTS = 10 // requests in the air at once
 const SPACING = 0.28 // seconds between two requests leaving the relay
 
 // Where the eye stands to look at a checkpoint from close by.
-export function closeUp(stop: number, wide: boolean): { eye: number[]; target: number[] } {
+export function closeUp(stop: number, wide: boolean) {
   const [gx, gz] = GATES[stop]
   const gy = heightAt(gx, gz)
   const back = Math.hypot(HOME.eye[0] - gx, HOME.eye[2] - gz)
@@ -113,13 +131,19 @@ export function closeUp(stop: number, wide: boolean): { eye: number[]; target: n
   return {
     eye: [gx + ex * 0.44 - RIGHT[0] * aside, gy + 0.1, gz + ez * 0.44 - RIGHT[1] * aside],
     target: [gx - RIGHT[0] * aside, gy + 0.045, gz - RIGHT[1] * aside],
+    shift: 0,
+    clear: 0,
   }
 }
 
-export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => void): Stage {
-  const renderer = new Renderer({ canvas, antialias: true, dpr: Math.min(window.devicePixelRatio || 1, 1.5) })
+export function createStage(canvas: HTMLCanvasElement, { onPins, onSlow, insist }: Hooks): Stage {
+  const renderer = new Renderer({ canvas, antialias: true, dpr: 1 })
   if (!renderer.isWebgl2) throw new Error('WebGL2 is not available')
   const gl = renderer.gl
+  // Without a graphics card the browser draws 3D on the processor, far too slowly for this model.
+  const named = gl.getExtension('WEBGL_debug_renderer_info')
+  const card = String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER))
+  if (!insist && /swiftshader|llvmpipe|software/i.test(card)) throw new Error('no graphics card')
   const camera = new Camera(gl, { fov: HOME.fov, near: 0.02, far: 60 })
   const scene = new Transform()
 
@@ -128,8 +152,8 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
   const u = {
     uLight: tone(), uLit: tone(), uShade: tone(), uSand: tone(), uPan: tone(), uHaze: tone(), uSun: tone(), uTint: tone(), uStreak: tone(),
     uTop: tone(), uMid: tone(), uLow: tone(), uFar: tone(), uDisc: tone(), uEye: { value: camera.position as unknown as number[] },
-    uUnproject: { value: new Mat4() }, uFrame: { value: [0, 0] }, uSteps: { value: 14 }, uHeight: { value: 1 }, uNight: { value: 0 },
-    uMoon: { value: 0 }, uSpan: { value: 0.2 }, uTime: { value: 0 }, uStorm: { value: 0 }, uWind: { value: 0 },
+    uUnproject: { value: new Mat4() }, uFrame: { value: [0, 0] }, uSteps: { value: 10 }, uHeight: { value: 1 }, uNight: { value: 0 },
+    uMoon: { value: 0 }, uSpan: { value: 0.2 }, uTime: { value: 0 }, uStorm: { value: 0 }, uWind: { value: 0 }, uClear: { value: 0 },
   }
   const program = (vertex: string, fragment: string, more: object = {}) => new Program(gl, { vertex, fragment, uniforms: u, cullFace: false, ...more })
 
@@ -241,9 +265,13 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
   let storm = 0
   let closed = 0 // 0 when the barrier is up, 1 when it is down
   let focused: number | null = null
+  let above = false
+  let stubborn = insist
+  let slow = 0 // slow pictures in a row
+  let lean = false // the lighter model: no shadows cast by the dunes, fewer pixels
   const angle = { goal: 0, sway: 0 }
   const lift = { goal: 0 }
-  const pose = { eye: [...HOME.eye], target: [...HOME.target] }
+  const pose = { eye: [...HOME.eye], target: [...HOME.target], shift: 0, clear: 0 }
   const span = { left: 0, right: 0 } // bearings of the sun's course across the frame
   const probe = new Vec3()
   const pins = Object.fromEntries(PIN_IDS.map((id) => [id, { x: 0, y: 0, seen: false }])) as Pins
@@ -256,10 +284,14 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     const dz = ez - tz
     const c = Math.cos(turn)
     const s = Math.sin(turn)
-    return { eye: [tx + dx * c - dz * s, ey + raise * 1.6, tz + dx * s + dz * c], target: [tx, ty - raise * 0.25, tz] }
+    return { eye: [tx + dx * c - dz * s, ey + raise * 1.6, tz + dx * s + dz * c], target: [tx, ty - raise * 0.25, tz], shift: 0, clear: 0 }
   }
-  const wanted = () => (focused === null ? home(angle.goal + angle.sway, lift.goal) : closeUp(focused, width > 700))
-  const aim = ({ eye, target }: { eye: number[]; target: number[] }) => {
+  const wanted = () => {
+    if (focused !== null) return closeUp(focused, width > 700)
+    return above ? fromTheSky(width > 700) : home(angle.goal + angle.sway, lift.goal)
+  }
+  const aim = ({ eye, target, shift }: { eye: number[]; target: number[]; shift: number }) => {
+    camera.projectionMatrix[8] = -shift // the lens slides so the subject clears the instrument card
     camera.position.set(eye[0], eye[1], eye[2])
     camera.lookAt(target as [number, number, number])
     camera.updateMatrixWorld()
@@ -272,7 +304,8 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
   }
 
   const frameCamera = () => {
-    camera.perspective({ aspect: width / height })
+    // A narrow screen needs a wider lens to hold the camp and the dune together.
+    camera.perspective({ fov: width / height > 1.7 ? HOME.fov : 44, aspect: width / height })
     aim(home(0, 0))
     // On wide screens the sun keeps to the right of the instrument card.
     span.left = bearingAt(width > 700 ? 0.3 : -0.75)
@@ -326,6 +359,7 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     u.uHeight.value = height * renderer.dpr
     u.uStorm.value = storm
     u.uWind.value = Math.min(1, look.wind / 60)
+    u.uClear.value = pose.clear
 
     const seconds = time / 1000
     const places = cast(seconds, look.walking)
@@ -388,11 +422,29 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     onPins(pins)
   }
 
+  const size = () => {
+    const budget = Math.sqrt((lean ? PIXELS / 2 : PIXELS) / (width * height))
+    renderer.dpr = Math.min(window.devicePixelRatio || 1, lean ? 1 : 1.5, budget)
+    renderer.setSize(width, height)
+    frameCamera()
+    dirty = true
+  }
+
   const tick = (time: number) => {
     frame = requestAnimationFrame(tick)
     if (asleep) return
-    const dt = Math.min(0.1, (time - last) / 1000)
+    const since = (time - last) / 1000
+    const dt = Math.min(0.1, since)
     last = time
+    // Too slow? First a lighter model; if that is not enough, the page goes back to the drawing.
+    slow = since > SLOW_S && since < 1.5 ? slow + 1 : Math.max(0, slow - 1)
+    if (slow >= 5 && !stubborn) {
+      slow = 0
+      if (lean) return onSlow()
+      lean = true
+      u.uSteps.value = 0
+      size()
+    }
     // The eye glides to where it is wanted: home, turned by a person, or close to a checkpoint.
     const goal = wanted()
     const ease = 1 - Math.exp(-dt * 4.5)
@@ -402,6 +454,10 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
         gap += Math.abs(goal[part][i] - pose[part][i])
         pose[part][i] += (goal[part][i] - pose[part][i]) * ease
       }
+    }
+    for (const part of ['shift', 'clear'] as const) {
+      gap += Math.abs(goal[part] - pose[part])
+      pose[part] += (goal[part] - pose[part]) * ease
     }
     const moving = gap > 0.0006
     storm += ((look?.storm ? 1 : 0) - storm) * (1 - Math.exp(-dt * 1.5))
@@ -422,9 +478,10 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     resize(w, h) {
       width = Math.max(1, w)
       height = Math.max(1, h)
-      renderer.setSize(width, height)
-      frameCamera()
-      dirty = true
+      size()
+    },
+    insist() {
+      stubborn = true
     },
     turn(dx, dy) {
       angle.goal = Math.min(TURN.max, Math.max(TURN.min, angle.goal + dx * 0.0035))
@@ -446,6 +503,9 @@ export function createStage(canvas: HTMLCanvasElement, onPins: (pins: Pins) => v
     },
     focus(stop) {
       focused = stop
+    },
+    overview(on) {
+      above = on
     },
     dispose() {
       cancelAnimationFrame(frame)

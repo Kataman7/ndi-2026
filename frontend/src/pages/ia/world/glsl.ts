@@ -65,15 +65,15 @@ float grain(vec2 p) {
 // The air between the eye and the thing: far things fade into the haze, more so in a sandstorm.
 const AIR = /* glsl */ `
 uniform vec3 cameraPosition, uHaze, uSand;
-uniform float uStorm, uHeight;
+uniform float uStorm, uHeight, uClear;
 vec3 air(vec3 c, vec3 at) {
   float away = distance(cameraPosition, at);
   float veil = .88 * (1. - exp(-pow(away / (9.5 - 7.3 * uStorm), 1.7)));
-  return mix(c, uHaze, max(veil, .3 * uStorm));
+  return mix(c, uHaze, max(veil, .3 * uStorm) * (1. - .85 * uClear)); // seen from the sky, the air is clear
 }
 // The foreground melts into the sand of the page below.
 vec3 settle(vec3 c) {
-  c = mix(c, uSand, smoothstep(.2, 0., gl_FragCoord.y / uHeight));
+  c = mix(c, uSand, smoothstep(.2, 0., gl_FragCoord.y / uHeight) * (1. - uClear));
   return c + (grain(gl_FragCoord.xy) - .5) * .034;
 }
 `
@@ -199,11 +199,12 @@ void main() {
   vec2 toLight = normalize(uLight.xz);
   float rise = uLight.y / max(length(uLight.xz), .0001);
   float t = .02;
-  for (int i = 0; i < 14; i++) {
-    if (float(i) >= uSteps) break;
+  // No need to look for a shadow on a face that already turns its back to the light.
+  for (int i = 0; i < 10; i++) {
+    if (float(i) >= uSteps || facing <= 0. || open <= 0.) break;
     float clear = here.x + rise * t + .003 - land(p + toLight * t).x;
     open = min(open, 9. * clear / t);
-    t *= 1.38;
+    t *= 1.55;
   }
   float lit = smoothstep(.0, .14, facing) * clamp(open, 0., 1.);
 
@@ -368,7 +369,7 @@ precision highp float;
 in vec2 vNdc;
 out vec4 colour;
 uniform vec3 uStreak;
-uniform float uTime, uWind, uStorm, uNight;
+uniform float uTime, uWind, uStorm, uNight, uClear;
 ${GRAIN}
 void main() {
   vec2 uv = vNdc * .5 + .5;
@@ -379,6 +380,6 @@ void main() {
   float thread = smoothstep(.0, .1, x) * smoothstep(.34, .1, x) * smoothstep(.5, .2, abs(fract(uv.y * 46.) - .5));
   float chosen = step(.9 - .55 * uStorm - .12 * uWind, grain(vec2(row, 5.)));
   float a = thread * chosen * low * (.1 + .12 * uWind + .3 * uStorm) * (1. - .6 * uNight) + .22 * uStorm * smoothstep(.9, .2, uv.y);
-  colour = vec4(uStreak, a);
+  colour = vec4(uStreak, a * (1. - uClear));
 }
 `

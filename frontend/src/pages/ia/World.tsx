@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import type { McpEvent, Snapshot } from '../../api'
 import { Desert } from './Desert'
 import { stopIndex, STOPS, type StopId } from './gates'
@@ -21,6 +21,25 @@ type Props = {
   onSelect: (stop: StopId | null) => void
 }
 
+// Three ways to look at the place, offered in a switch like the cockpit's own.
+const VIEWS = [
+  { id: 'relief', label: 'Relief' },
+  { id: 'ciel', label: 'Vu du ciel' },
+  { id: 'dessin', label: 'Dessin' },
+] as const
+type View = (typeof VIEWS)[number]['id']
+const KEPT = 'namib.ia.vue'
+
+// The view a person chose last time, if they chose one and the browser lets us remember it.
+function keptView(): View | null {
+  try {
+    const kept = localStorage.getItem(KEPT)
+    return VIEWS.some((v) => v.id === kept) ? (kept as View) : null
+  } catch {
+    return null
+  }
+}
+
 // The labels pinned on the model, named as on the mission map.
 const LABELS = { camp: 'Camp de base', summit: 'Dune Elim', canyon: 'Canyon de Sesriem', explorer: 'Explorateur', rover: 'QrX16', scout: 'CH2019' }
 
@@ -35,24 +54,35 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
   const stage = useRef<Stage | null>(null)
   const held = useRef<{ x: number; y: number } | null>(null)
   const seen = useRef<number | null>(null)
+  const able = useMemo(canModel, [])
+  const asked = useRef(keptView() === 'relief' || keptView() === 'ciel') // the person chose the model themselves
+  const [view, setView] = useState<View>(() => (able ? (keptView() ?? 'relief') : 'dessin'))
   const [live, setLive] = useState(false)
+  const wants = able && view !== 'dessin'
+  const drawn = !live || !wants
 
+  // The model is only fetched and built when it is wanted. If the device has no graphics card,
+  // or cannot keep up, the page goes back to the drawing by itself.
   useEffect(() => {
-    if (!canModel()) return
+    if (!wants) return
     let gone = false
     let watch: ResizeObserver | undefined
     let sight: IntersectionObserver | undefined
+    const giveUp = () => {
+      if (!gone) setView('dessin')
+    }
     import('./world/stage')
       .then(({ createStage }) => {
         const el = box.current
         if (gone || !el || !canvas.current) return
-        const made = createStage(canvas.current, (pins: Pins) => {
+        const onPins = (pins: Pins) => {
           for (const tag of el.querySelectorAll<HTMLElement>('[data-pin]')) {
             const { x, y, seen } = pins[tag.dataset.pin as keyof Pins]
             tag.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
             tag.hidden = !seen
           }
-        })
+        }
+        const made = createStage(canvas.current, { onPins, onSlow: giveUp, insist: asked.current })
         stage.current = made
         made.resize(el.clientWidth, el.clientHeight)
         watch = new ResizeObserver(() => made.resize(el.clientWidth, el.clientHeight))
@@ -61,15 +91,16 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
         sight.observe(el)
         setLive(true)
       })
-      .catch(() => setLive(false)) // no 3D here: the drawn desert stays
+      .catch(giveUp)
     return () => {
       gone = true
       watch?.disconnect()
       sight?.disconnect()
       stage.current?.dispose()
       stage.current = null
+      setLive(false)
     }
-  }, [])
+  }, [wants])
 
   useEffect(() => {
     if (!live) return
@@ -94,6 +125,23 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
     for (const one of news.signals) stage.current?.signal(one)
   }, [live, events])
 
+  // « Vu du ciel » lifts the eye above the model.
+  useEffect(() => {
+    if (live) stage.current?.overview(view === 'ciel')
+  }, [live, view])
+  const choose = (next: View) => {
+    setView(next)
+    if (next !== 'dessin') {
+      asked.current = true
+      stage.current?.insist()
+    }
+    try {
+      localStorage.setItem(KEPT, next)
+    } catch {
+      // private browsing: the choice lasts as long as the page
+    }
+  }
+
   // Choosing a checkpoint flies the eye to it.
   useEffect(() => {
     if (live) stage.current?.focus(selected ? stopIndex(selected) : null)
@@ -101,7 +149,7 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
 
   // Drag the ground to turn the model; the sun has its own handle.
   const hold = (e: PointerEvent<HTMLDivElement>) => {
-    if (!live || (e.target as Element).closest('.sky-body, .pin-stop')) return
+    if (drawn || (e.target as Element).closest('.sky-body, .pin-stop, .view-switch')) return
     held.current = { x: e.clientX, y: e.clientY }
   }
   const drag = (e: PointerEvent<HTMLDivElement>) => {
@@ -119,16 +167,30 @@ export function World({ hour, snap, colours, night, events, cut, selected, onSel
 
   return (
     <div
-      className={`world${live ? ' is-live' : ''}`}
+      className={`world${live && wants ? ' is-live' : ''}${view === 'ciel' ? ' is-sky' : ''}`}
       ref={box}
       onPointerDown={hold}
       onPointerMove={drag}
       onPointerUp={drop}
       onPointerLeave={drop}
     >
-      {!live && <Desert hour={hour} snap={snap} />}
+      {drawn && <Desert hour={hour} snap={snap} />}
       <canvas className="world-canvas" ref={canvas} aria-hidden="true" />
-      {live && (
+      {able && (
+        <div className="view-switch" role="group" aria-label="Affichage du décor">
+          {VIEWS.map((v) => (
+            <button key={v.id} type="button" aria-pressed={view === v.id} onClick={() => choose(v.id)}>
+              {v.label}
+            </button>
+          ))}
+          {view === 'ciel' && (
+            <a href="#/map" className="view-link">
+              Ouvrir la carte de mission
+            </a>
+          )}
+        </div>
+      )}
+      {live && !drawn && (
         <div className="pins" aria-hidden="true">
           {Object.entries(LABELS).map(([id, name]) => (
             <span key={id} className={`pin pin-${id}`} data-pin={id} hidden>

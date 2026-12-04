@@ -1,5 +1,4 @@
 @import '@fontsource-variable/manrope';
-@import '@fontsource-variable/fraunces/soft.css';
 
 /* Position along the trail, 0 (IA) to 1 (cockpit): registered so it can be animated. */
 @property --t {
@@ -8,20 +7,21 @@
   initial-value: 0;
 }
 
-/* Liaison IA. The page is paper and ink (light or dark mode); the scene's colours are set
-   inline from the hour in Sesriem (see palette.ts) and fall back to an afternoon here. */
+/* Liaison IA. The page wears the colours and the type of the mission cockpit (paper, ink,
+   pine, sage; Manrope), in light or dark mode. The scene's colours are set inline from the
+   hour in Sesriem (see palette.ts) and fall back to an afternoon here. */
 .ia-room {
-  --paper: #fdf6ea;
-  --sheet: #fffdf7;
-  --ink: #3a2314;
-  --muted: #7a5a44;
-  --pine: #3e5f2f;
-  --sage: #f6e6cc;
-  --line: #ead6b8;
+  --paper: #faf8f1;
+  --sheet: #fffefa;
+  --ink: #183329;
+  --muted: #52685c;
+  --pine: #103d2c;
+  --sage: #e6efe1;
+  --line: #dce4d9;
   --oxide: #b03a1e;
-  --amber: #9a4f08;
-  --amber-bg: #fbe5c4;
-  --clay: #d6844c;
+  --amber: #804807;
+  --amber-bg: #fae5bb;
+  --clay: #2e65c6;
   --sky-top: #4a9ade;
   --sky-mid: #a3d2f2;
   --sky-low: #fbeed9;
@@ -49,27 +49,26 @@
 }
 @media (prefers-color-scheme: dark) {
   .ia-room {
-    --paper: #171319;
-    --sheet: #211b22;
-    --ink: #f1e6d6;
-    --muted: #bba78f;
-    --pine: #9cc47d;
-    --sage: #2a2228;
-    --line: #3a2f36;
+    --paper: #0f1814;
+    --sheet: #16221c;
+    --ink: #e9efe6;
+    --muted: #a7b9ad;
+    --pine: #a3d4b5;
+    --sage: #1c2b23;
+    --line: #2c3e34;
     --oxide: #ff8a6e;
-    --amber: #f6b25c;
+    --amber: #f0b872;
     --amber-bg: #3a2a12;
-    --clay: #b9713f;
+    --clay: #8fb4ff;
   }
 }
 /* What the sky can carry: dark ink by day, light ink at night; the glass card follows. */
 .ia-room[data-sky='clair'] { --hero-ink: #2b1a10; --plate: #fffaf0d9; --plate-ink: #2b1a10; --plate-edge: #ffffff99; --chip: #2b1a1014; }
 .ia-room[data-sky='sombre'] { --hero-ink: #fbf1e2; --plate: #120f1ccc; --plate-ink: #fbf1e2; --plate-edge: #ffffff26; --chip: #ffffff1f; }
 
-.ia-room h1, .ia-room h2, .ia-room h3 { font-family: 'Fraunces Variable', Georgia, serif; font-variation-settings: 'SOFT' 100; }
-.ia-room h1 { margin: 0; font-size: clamp(3rem, 7.5vw, 5.25rem); font-weight: 800; letter-spacing: -.025em; line-height: .95; }
-.ia-room h2 { margin: 2.75rem 0 .9rem; font-size: 1.6rem; font-weight: 750; letter-spacing: -.015em; }
-.ia-room h3 { margin: 1.25rem 0 .5rem; font-size: 1.1rem; font-weight: 750; }
+.ia-room h1 { margin: 0; font-size: clamp(3rem, 7.5vw, 5.25rem); font-weight: 850; letter-spacing: -.045em; line-height: .95; }
+.ia-room h2 { margin: 2.75rem 0 .9rem; font-size: 1.6rem; font-weight: 850; letter-spacing: -.025em; }
+.ia-room h3 { margin: 1.25rem 0 .5rem; font-size: 1.1rem; font-weight: 800; letter-spacing: -.01em; }
 .ia-room p { max-width: 68ch; }
 .ia-room code, .ia-room pre { font-size: .85em; }
 .ia-room a { color: var(--pine); font-weight: 700; text-underline-offset: .15em; }
@@ -88,9 +87,21 @@
 }
 .world { position: absolute; inset: 0; }
 .desert, .world-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.world-canvas { opacity: 0; transition: opacity .9s ease-out; cursor: grab; touch-action: pan-y; }
+.world-canvas { opacity: 0; pointer-events: none; transition: opacity .9s ease-out; cursor: grab; touch-action: pan-y; }
 .world-canvas:active { cursor: grabbing; }
-.world.is-live .world-canvas { opacity: 1; }
+.world.is-live .world-canvas { opacity: 1; pointer-events: auto; }
+/* Relief, seen from the sky, or drawn: a switch like the cockpit's « Terrain / Base » */
+.view-switch {
+  position: absolute; z-index: 2; top: 1rem; right: var(--gutter); display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px;
+  max-width: 19rem; padding: 3px; border-radius: 10px; background: #e9eee6e6;
+}
+.ia-room .view-switch button {
+  min-height: 34px; padding: 6px 14px; border: 0; border-radius: 7px; background: transparent; color: #52685c;
+  font-size: 13px; font-weight: 750; white-space: nowrap; transition: none;
+}
+.ia-room .view-switch button[aria-pressed='true'] { background: #fffefa; color: #103d2c; box-shadow: 0 1px 2px #223b2624; }
+.ia-room .view-switch a.view-link { flex-basis: 100%; padding: 5px 10px 4px; color: #103d2c; font-size: 13px; text-align: right; }
+.ia-room .world.is-sky button.pin-stop, .world.is-sky .pin-explorer, .world.is-sky .pin-rover, .world.is-sky .pin-scout { display: none; }
 .pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .sun-handle {
   position: absolute; left: 0; top: 0; width: 104px; height: 104px; margin: -52px 0 0 -52px;
@@ -272,23 +283,23 @@
 }
 .ia-room .ridge-node {
   display: grid; place-items: center; width: 46px; height: 46px; min-height: 0; padding: 0; border-radius: 50%;
-  background: #fffaf0; color: #3e5f2f; border: 3px solid #b99a6a; box-shadow: 0 4px 0 #0000001f, 0 10px 18px -10px #0008;
+  background: #fffaf0; color: #103d2c; border: 3px solid #b99a6a; box-shadow: 0 4px 0 #0000001f, 0 10px 18px -10px #0008;
   transition: transform .2s cubic-bezier(.3, 1.6, .5, 1), background-color .2s, border-color .2s;
 }
 .ia-room .ridge-node:hover { transform: translateY(-3px) scale(1.06); filter: none; }
-.ridge-stop.is-passed .ridge-node { border-color: #3e5f2f; }
-.ridge-stop.is-ok .ridge-node { background: #3e5f2f; color: #fffaf0; border-color: #3e5f2f; }
+.ridge-stop.is-passed .ridge-node { border-color: #103d2c; }
+.ridge-stop.is-ok .ridge-node { background: #103d2c; color: #fffaf0; border-color: #103d2c; }
 .ridge-stop.is-blocked .ridge-node { background: #b03a1e; color: #fffaf0; border-color: #b03a1e; }
 .ridge-stop.is-waiting .ridge-node, .ridge-stop.is-flagged .ridge-node { background: #f2a93b; color: #3a2314; border-color: #f2a93b; }
 .ridge-stop.is-open .ridge-node { outline: 3px solid var(--trail-ink); outline-offset: 3px; }
-.ridge-label { margin-top: .3rem; font-family: 'Fraunces Variable', Georgia, serif; font-variation-settings: 'SOFT' 100; font-weight: 750; font-size: 1.12rem; letter-spacing: -.01em; }
+.ridge-label { margin-top: .3rem; font-weight: 850; font-size: 1.08rem; letter-spacing: -.02em; }
 .ridge-count { color: var(--trail-muted); font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .ridge-packet {
   --t: var(--to);
   position: absolute; z-index: 2; left: calc(var(--t) * 100%); top: calc(34px - 14px * sin(var(--t) * 9.42478));
   width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; pointer-events: none;
-  background: #3e5f2f; border: 3px solid #fffaf0; box-shadow: 0 0 0 4px #ffffff55, 0 4px 10px #0007;
+  background: #103d2c; border: 3px solid #fffaf0; box-shadow: 0 0 0 4px #ffffff55, 0 4px 10px #0007;
   animation: ridge-run 1.4s cubic-bezier(.3, .7, .25, 1) both, ridge-fade .5s 1.5s ease-out forwards;
 }
 .ridge-packet.tone-blocked { background: #b03a1e; }
@@ -338,7 +349,7 @@
 .tile-actions { display: grid; gap: .4rem; }
 .tile-actions button + button { margin-top: 0; }
 .tile-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: var(--amber-bg); color: var(--amber); }
-.lever { position: relative; width: 92px; height: 52px; border-radius: 99px; background: #3e5f2f; box-shadow: inset 0 3px 7px #0006; transition: background-color .3s; }
+.lever { position: relative; width: 92px; height: 52px; border-radius: 99px; background: #103d2c; box-shadow: inset 0 3px 7px #0006; transition: background-color .3s; }
 .lever-knob { position: absolute; top: 5px; left: 45px; width: 42px; height: 42px; border-radius: 50%; background: #fffaf0; box-shadow: 0 3px 7px #0007, inset 0 -3px 0 #0001; transition: left .4s cubic-bezier(.3, 1.6, .5, 1); }
 .lever.is-off { background: repeating-linear-gradient(45deg, #b03a1e 0 10px, #7d2410 10px 20px); }
 .lever.is-off .lever-knob { left: 5px; }
@@ -355,7 +366,7 @@
 
 /* Audit: the score in big type, each attack with what stopped it */
 .audit-wrap { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.5rem; align-items: start; margin-top: 1.25rem; }
-.audit-score { margin: 0; font-family: 'Fraunces Variable', Georgia, serif; font-variation-settings: 'SOFT' 100; font-size: 5.5rem; font-weight: 800; line-height: .85; color: var(--pine); }
+.audit-score { margin: 0; font-size: 5.5rem; font-weight: 850; letter-spacing: -.05em; line-height: .85; color: var(--pine); }
 .audit-score span { font-size: 2rem; color: var(--muted); }
 .audit { list-style: none; margin: 0; padding: 0; display: grid; gap: .45rem .9rem; grid-template-columns: repeat(auto-fit, minmax(15.5rem, 1fr)); }
 .audit li { display: flex; gap: .6rem; align-items: flex-start; padding: .55rem .75rem; border-radius: 12px; background: var(--sheet); }
@@ -425,6 +436,10 @@
   .ia-clock { grid-template-columns: minmax(0, 1fr); }
   .ia-room button.lapse { justify-self: start; }
   .world { position: relative; inset: auto; aspect-ratio: 1200 / 520; }
+  .world.is-live { aspect-ratio: 4 / 3; }
+  .view-switch { top: .5rem; right: .5rem; }
+  /* On a phone the model is small: it keeps the names of the places, the trail below keeps the rest. */
+  .ia-room button.pin-stop, .pin-explorer, .pin-rover, .pin-scout { display: none; }
   .deck { padding: 1.1rem; }
   .deck-tiles { grid-template-columns: minmax(0, 1fr); }
   .audit-wrap { grid-template-columns: minmax(0, 1fr); gap: .75rem; }

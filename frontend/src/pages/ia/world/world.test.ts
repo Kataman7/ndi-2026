@@ -6,7 +6,7 @@ import { along, ROUTES, SITES, stage, toModel } from './geo'
 import { CANYON, ELIM, heightAt, land, onPan, PAN } from './land'
 import { actor, scenery, SPOTS } from './pieces'
 import { course, direction, discElevation, hexToRgb, lightElevation } from './sky'
-import { cast, closeUp, grid } from './stage'
+import { cast, closeUp, fromTheSky, grid } from './stage'
 import { BARRIER, flight, fresh, GATES, heading, onTrack } from './trail'
 
 describe('the model shares the map of the mission', () => {
@@ -314,6 +314,16 @@ describe('the line of defense on the model', () => {
     const news = fresh(feed, 2)
     expect(news.seen).toBe(5)
     expect(news.signals.map((s) => [s.end, s.tone, s.flagged])).toEqual([[1, 'blocked', undefined], [6, 'flagged', 4], [0, 'blocked', undefined]])
+  })
+
+  it('rises above the camp and both destinations for the view from the sky', () => {
+    const { eye, target, shift, clear } = fromTheSky(true)
+    expect(eye[1]).toBeGreaterThan(8)
+    expect(target[0]).toBeGreaterThan(SITES.dune[0])
+    expect(target[0]).toBeLessThan(SITES.canyon[0])
+    expect(eye[2]).toBeGreaterThan(target[2]) // from a little to the south: the north stays at the top
+    expect([shift > 0, clear]).toEqual([true, 1])
+    expect(fromTheSky(false).shift).toBe(0)
   })
 
   it('brings the eye close to a checkpoint, above the ground', () => {

@@ -2,11 +2,11 @@ import { vi } from 'vitest'
 
 // A stand-in graphics context for the tests: it accepts every WebGL call and remembers the
 // draws, so the 3D stage runs for real (camera, uniforms, frame loop) without a graphics card.
-export function fakeGl(canvas: HTMLCanvasElement) {
+export function fakeGl(canvas: HTMLCanvasElement, renderer = 'ANGLE (a graphics card)') {
   const draws: string[] = []
   const answers: Record<string, unknown> = {
     canvas,
-    getParameter: () => 8,
+    getParameter: (name: string) => (name === 'RENDERER' ? renderer : 8),
     getExtension: () => null,
     getShaderParameter: () => true,
     getProgramParameter: (_program: unknown, name: string) => (name.startsWith('ACTIVE_') ? 0 : true),
@@ -30,7 +30,7 @@ export function fakeGl(canvas: HTMLCanvasElement) {
 }
 
 // Give the page a browser that can draw in 3D, and hand back the means to run its frames.
-export function with3d() {
+export function with3d(renderer?: string) {
   const queue = new Map<number, FrameRequestCallback>()
   const draws: string[] = []
   const sights: ((entries: { isIntersecting: boolean }[]) => void)[] = []
@@ -59,7 +59,7 @@ export function with3d() {
   })
   const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement, kind: string) {
     if (kind !== 'webgl2') return null
-    const fake = fakeGl(this)
+    const fake = fakeGl(this, renderer)
     fake.gl.drawElements = () => draws.push('elements')
     fake.gl.drawArrays = () => draws.push('arrays')
     return fake.gl as unknown as RenderingContext

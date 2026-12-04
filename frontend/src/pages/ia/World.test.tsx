@@ -10,6 +10,7 @@ import { World } from './World'
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  localStorage.clear()
 })
 
 // jsdom lays nothing out: give the scene a size, so that things have a place on screen.
@@ -30,6 +31,7 @@ describe('the scene at the top of the IA page', () => {
     expect(container.querySelector('svg.desert')).toBeTruthy()
     expect(container.querySelector('.world.is-live')).toBeNull()
     expect(container.querySelector('.sun-handle')).toBeNull()
+    expect(container.querySelector('.view-switch')).toBeNull() // nothing to choose from
   })
 
   it('stays the drawn desert for people who asked for less motion', async () => {
@@ -46,9 +48,83 @@ describe('the scene at the top of the IA page', () => {
     gpu.context.mockImplementation(() => null)
     vi.spyOn(console, 'error').mockImplementation(() => {})
     const { container } = render(<World {...look(13)} snap={snapshot} />)
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true'))
     expect(container.querySelector('svg.desert')).toBeTruthy()
     expect(container.querySelector('.world.is-live')).toBeNull()
+  })
+
+  it('stays the drawn desert on a computer without a graphics card, unless the person asks for the model', async () => {
+    with3d('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')
+    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true'))
+    expect(container.querySelector('svg.desert')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Relief' }))
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    expect(localStorage.getItem('namib.ia.vue')).toBe('relief')
+  })
+
+  it('lightens the model on a slow device, then goes back to the drawing if that is not enough', async () => {
+    const gpu = with3d()
+    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    await gpu.settle()
+    for (let i = 0; i < 7; i++) gpu.frame(200) // five slow pictures in a row: the lighter model
+    expect(container.querySelector('.world.is-live')).toBeTruthy()
+    for (let i = 0; i < 4; i++) gpu.frame(20) // it keeps up now
+    expect(container.querySelector('.world.is-live')).toBeTruthy()
+    for (let i = 0; i < 12; i++) gpu.frame(200) // still too slow: the drawing
+    await vi.waitFor(() => expect(container.querySelector('svg.desert')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem('namib.ia.vue')).toBeNull() // the page decided, not the person: nothing is remembered
+  })
+
+  it('keeps the model, however slow, for a person who asked for it', async () => {
+    localStorage.setItem('namib.ia.vue', 'relief')
+    const gpu = with3d('SwiftShader')
+    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    await gpu.settle()
+    for (let i = 0; i < 30; i++) gpu.frame(200)
+    await new Promise((r) => setTimeout(r, 10))
+    expect(container.querySelector('.world.is-live')).toBeTruthy()
+  })
+
+  it('offers three views: the relief, the place seen from the sky, the drawing', async () => {
+    const gpu = with3d()
+    sized()
+    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    await vi.waitFor(() => expect(container.querySelector('.world.is-live')).toBeTruthy())
+    const camp = container.querySelector('.pin-camp') as HTMLElement
+    const pressed = () => screen.getAllByRole('button', { pressed: true }).map((b) => b.textContent)
+    expect(pressed()).toEqual(['Relief'])
+    await gpu.settle()
+    for (let i = 0; i < 80; i++) gpu.frame(40)
+    const home = camp.style.transform
+
+    fireEvent.click(screen.getByRole('button', { name: 'Vu du ciel' }))
+    expect(pressed()).toEqual(['Vu du ciel'])
+    expect(screen.getByRole('link', { name: 'Ouvrir la carte de mission' }).getAttribute('href')).toBe('#/map')
+    expect(container.querySelector('.world.is-sky')).toBeTruthy()
+    await gpu.settle()
+    for (let i = 0; i < 80; i++) gpu.frame(40)
+    expect(camp.style.transform).not.toBe(home) // the eye went up
+    expect(localStorage.getItem('namib.ia.vue')).toBe('ciel')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dessin' }))
+    await vi.waitFor(() => expect(container.querySelector('svg.desert')).toBeTruthy())
+    expect(container.querySelector('.pins')).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Ouvrir la carte de mission' })).toBeNull()
+    expect(localStorage.getItem('namib.ia.vue')).toBe('dessin')
+  })
+
+  it('does not even fetch the model for a person who prefers the drawing', async () => {
+    localStorage.setItem('namib.ia.vue', 'dessin')
+    const gpu = with3d()
+    const { container } = render(<World {...look(13)} snap={snapshot} />)
+    await new Promise((r) => setTimeout(r, 30))
+    expect(container.querySelector('svg.desert')).toBeTruthy()
+    expect(gpu.context).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Dessin' }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it('becomes a 3D model: sky, relief, pieces, and labels pinned on them', async () => {
