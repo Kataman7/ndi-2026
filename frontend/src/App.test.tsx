@@ -4,6 +4,15 @@ import App from './App'
 import { incidentView, serveApi } from './test/fixtures'
 import { mockFetch } from './test/fetch'
 
+// The Portale intro (no route) needs what jsdom lacks; its photos are not fetched here.
+vi.mock('./portale/loadImages', () => ({ loadImages: async () => [null, null] }))
+window.matchMedia ??= ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as never
+window.ResizeObserver ??= class {
+  observe() {}
+  disconnect() {}
+} as never
+window.scrollTo = () => {}
+
 vi.mock('./namib/MissionMap', () => ({ MissionMap: () => <div aria-label="Interactive expedition map" /> }))
 
 beforeEach(() => {
@@ -17,13 +26,41 @@ afterEach(() => {
 })
 
 describe('<App />', () => {
+  it('opens a fresh visit on the Portale intro, whose button enters the cockpit', async () => {
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Seul dans le Namib Jamais seul' })).toBeTruthy()
+    expect(screen.getAllByRole('link', { name: /Entrer dans le cockpit/ })[0].getAttribute('href')).toBe('#/')
+    await act(async () => {
+      location.hash = '#/'
+      window.dispatchEvent(new HashChangeEvent('hashchange'))
+    })
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cockpit' })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Namib' }).getAttribute('href')).toBe('#/accueil')
+  })
+
+  it('fades the portal white away on the first page after the landing only', async () => {
+    const { markHandoff } = await import('./portale/handoff')
+    markHandoff()
+    location.hash = '#/'
+    const { container, unmount } = render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cockpit' })).toBeTruthy()
+    expect(container.querySelector('.portal-out')).toBeTruthy()
+    expect(container.querySelector('main.enter')).toBeTruthy()
+    unmount()
+    render(<App />)
+    expect(await screen.findByRole('heading', { level: 1, name: 'Cockpit' })).toBeTruthy()
+    expect(document.querySelector('.portal-out')).toBeNull()
+  })
+
   it('opens on the cockpit', async () => {
+    location.hash = '#/'
     render(<App />)
     expect(await screen.findByRole('heading', { level: 1, name: 'Cockpit' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Cockpit' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('opens the NAMIB map from the original cockpit and links back', async () => {
+    location.hash = '#/'
     render(<App />)
     expect(screen.getByRole('link', { name: 'Carte' }).getAttribute('href')).toBe('#/map')
     await act(async () => {
@@ -35,6 +72,7 @@ describe('<App />', () => {
   })
 
   it('opens Cyber Escape from the QrX16 card and returns to the cockpit', async () => {
+    location.hash = '#/'
     render(<App />)
     const challenge = await screen.findByRole('link', { name: 'Cyber Escape · Entraînement QrX16' })
     expect(challenge.closest('li')?.textContent).toContain('QrX16')
@@ -63,6 +101,7 @@ describe('<App />', () => {
     ['#/escape', 'Cyber Escape'],
     ['#/ia', 'Liaison IA'],
     ['#/admin/logs', "Journal d'erreurs"],
+    ['#/accueil', 'Seul dans le Namib Jamais seul'],
   ])('routes %s', async (hash, heading) => {
     location.hash = hash
     render(<App />)

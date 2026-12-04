@@ -1,0 +1,3 @@
+/* width/margin/padding reset: the app's global `main` rule (max-width 960) must not reach here */
+.main { position: relative; width: 100%; max-width: none; height: 100svh; margin: 0; padding: 0; overflow: hidden; background: var(--white); }
+.veil { position: fixed; inset: 0; z-index: 30; background: var(--white); opacity: 0; pointer-events: none; }
