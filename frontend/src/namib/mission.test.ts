@@ -41,10 +41,10 @@ it('holds the scout at the observation as the explorer continues', () => {
   expect(later.QrX16).not.toEqual(later.explorer)
 })
 
-it('starts the robots apart and records two deliveries of one observation', () => {
+it('starts the robots apart and identifies the simulated incident', () => {
   const positions = actorPositions('access-road', 0, false)
   expect(positions.CH2019).not.toEqual(positions.QrX16)
   expect(positions.QrX16).not.toEqual(positions.explorer)
-  expect(new Set(observation.receipts.map((receipt) => receipt.id)).size).toBe(2)
-  expect(new Set(observation.receipts.map((receipt) => receipt.observationId)).size).toBe(1)
+  expect(observation.id).toBe('inc-001')
+  expect(observation.robotId).toBe('CH2019')
 })

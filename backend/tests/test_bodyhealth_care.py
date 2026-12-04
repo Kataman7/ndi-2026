@@ -1,9 +1,14 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Barrier
+from time import monotonic, sleep
 
 import pytest
+from fastapi.testclient import TestClient
 
+from app import bodyhealth, main
 from app.bodyhealth_care import detect
 from app.bodyhealth_data import INCIDENTS, SCENARIOS
 
@@ -129,6 +134,40 @@ def test_no_answer_sends_an_sos_automatically(client, clock):
     assert len(client.get("/api/bodyhealth/sos").json()) == 1
     alerts = client.get("/api/alerts?active_only=true").json()
     assert any(a["message"].startswith("SOS automatique transmis au QG : Coup de chaleur") for a in alerts)
+
+
+def test_lifespan_escalates_without_dashboard_traffic(app, clock, monkeypatch):
+    monkeypatch.setattr(main, "BODYHEALTH_POLL_SECONDS", 0.01)
+    with TestClient(app) as client:
+        incident_id = start(client, "heatstroke").json()["incidents"][0]["id"]
+        assert client.get("/api/bodyhealth/sos").json() == []
+        clock.now += timedelta(seconds=15)
+        deadline = monotonic() + 2
+        while True:
+            alerts = client.get("/api/alerts?active_only=true").json()
+            if any(a["message"].startswith("SOS automatique") for a in alerts) or monotonic() >= deadline:
+                break
+            sleep(0.01)
+        [sos] = client.get("/api/bodyhealth/sos").json()
+        assert sos["trigger"] == "automatique" and sos["incident_id"] == incident_id
+        assert sum(a["message"].startswith("SOS automatique") for a in alerts) == 1
+
+
+def test_parallel_evaluations_publish_one_automatic_sos(client, app, clock):
+    start(client, "heatstroke")
+    clock.now += timedelta(seconds=15)
+    start_together = Barrier(4)
+
+    def evaluate():
+        start_together.wait(timeout=2)
+        return bodyhealth.build(app.state, clock(), app.state.log).escalation.sos_id
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = [pool.submit(evaluate) for _ in range(4)]
+        assert {result.result(timeout=3) for result in results} == {"SOS-0001"}
+    assert len(client.get("/api/bodyhealth/sos").json()) == 1
+    alerts = client.get("/api/alerts?active_only=true").json()
+    assert sum(a["message"].startswith("SOS automatique") for a in alerts) == 1
 
 
 def test_resolve_hides_the_incident_until_it_comes_back(client, clock):

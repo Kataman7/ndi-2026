@@ -12,6 +12,7 @@ import type {
   McpActions,
   McpActivity,
   McpInfo,
+  IncidentView,
   Snapshot,
   SortieCheck,
   Task,
@@ -219,6 +220,27 @@ export const mcpInfo: McpInfo = {
   resources: ['namib://manuel-assistant'],
 }
 
+export const incidentView: IncidentView = {
+  simulation: true,
+  incident_id: 'inc-001',
+  incident: {
+    id: 'inc-001', kind: 'wildlife', robot_id: 'CH2019', summary: 'Possible snake sighting',
+    observed_at: '2026-12-03T14:26:14+02:00', evidence_revision: 1, uncertainty: 'unconfirmed',
+    displayed_count: 2, review_status: 'none', deep_link: '/#/incidents/inc-001',
+  },
+  evidence: {
+    simulation: true, incident_id: 'inc-001', evidence_revision: 1, displayed_count: 2, received_count: 2,
+    distinct_count: 1, duplicate_ids: ['rx-002'], calculation_rule: 'Group receipts by robot and observation ID.',
+    uncertainty: 'unconfirmed', review_status: 'none', deep_link: '/#/incidents/inc-001',
+    receipts: [
+      { id: 'rx-001', robot_id: 'CH2019', source_observation_id: 'obs-001', observed_at: '2026-12-03T14:26:14+02:00', received_at: '2026-12-03T14:26:16+02:00', evidence_link: '/#/incidents/inc-001' },
+      { id: 'rx-002', robot_id: 'CH2019', source_observation_id: 'obs-001', observed_at: '2026-12-03T14:26:14+02:00', received_at: '2026-12-03T14:26:21+02:00', evidence_link: '/#/incidents/inc-001' },
+    ],
+  },
+  draft: null,
+  decision_status: 'none',
+}
+
 export const noActions: McpActions = { pin_required: false, actions: [] }
 
 export const proposals: McpActions = {
@@ -292,6 +314,8 @@ export function serveApi(overrides: Record<string, (init?: RequestInit) => Reply
         return { body: { total: 0, levels: {}, error_components: {} } }
       case 'GET /api/mcp/activity':
         return { body: mcpActivity }
+      case 'GET /api/incidents/inc-001':
+        return { body: incidentView }
       case 'GET /api/mcp/info':
         return { body: mcpInfo }
       case 'GET /api/mcp/actions':

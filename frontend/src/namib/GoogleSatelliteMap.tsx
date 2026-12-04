@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 're
 import { camp, observation, routeProgress, routes, type ActorId } from './mission'
 import type { MissionMapProps } from './MissionMap'
 import { actorElement, actorNames, actors } from './mapActors'
+import { scoutHazards } from './scoutHazards'
 
 import { authFailureEvent, latLng, loadMaps, type GoogleMapControls } from './googleMapsLoader'
 
@@ -22,6 +23,7 @@ type Overlays = {
   destination: google.maps.marker.AdvancedMarkerElement
   roverTarget: google.maps.marker.AdvancedMarkerElement
   scout: google.maps.marker.AdvancedMarkerElement
+  hazards: google.maps.marker.AdvancedMarkerElement[]
   patrol: google.maps.Circle
 }
 
@@ -119,6 +121,7 @@ export const GoogleSatelliteMap = forwardRef<GoogleMapControls, Props>(function 
         destination: marker('Destination', 'namib-google-destination'),
         roverTarget: marker('Objectif robot', 'namib-google-destination'),
         scout: marker('Scout observation', 'namib-google-scout', () => latest.current.onObservation()),
+        hazards: scoutHazards.map(({ title }) => marker(title, 'namib-google-scout', () => latest.current.onHazards?.())),
         patrol: new google.maps.Circle({ map, visible: false, clickable: false, strokeColor: '#654a91', strokeWeight: 3, fillOpacity: 0.15 }),
       }
       listeners.push(
@@ -147,9 +150,9 @@ export const GoogleSatelliteMap = forwardRef<GoogleMapControls, Props>(function 
       const map = mapRef.current
       const items = overlays.current
       if (items) {
-        const { traveled, remaining, alternate, tracks, patrol, actors, destination, roverTarget, scout } = items
+        const { traveled, remaining, alternate, tracks, patrol, actors, destination, roverTarget, scout, hazards } = items
         for (const layer of [traveled, remaining, alternate, patrol, ...tracks]) layer.setMap(null)
-        for (const pin of [...actors.values(), destination, roverTarget, scout]) pin.map = null
+        for (const pin of [...actors.values(), destination, roverTarget, scout, ...hazards]) pin.map = null
       }
       if (map) google.maps.event.clearInstanceListeners(map)
       container.replaceChildren()
@@ -177,6 +180,9 @@ export const GoogleSatelliteMap = forwardRef<GoogleMapControls, Props>(function 
       [items.destination, props.destinationPin],
       [items.roverTarget, props.roverTarget],
       [items.scout, props.reported ? observation.position : undefined],
+      ...scoutHazards.map(({ id, position }, index) => [
+        items.hazards[index], props.discovered?.includes(id) ? position : undefined,
+      ] as const),
     ] as const) {
       if (position) marker.position = latLng(position)
       marker.map = position ? map : null

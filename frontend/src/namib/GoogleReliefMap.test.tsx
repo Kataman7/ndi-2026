@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { GoogleReliefMap, type GoogleReliefControls } from './GoogleReliefMap'
 import { actorPositions, camp, canyon, makeTrack, observation, routeProgress, routes, timing } from './mission'
 import type { MissionMapProps } from './MissionMap'
+import { scoutHazards } from './scoutHazards'
 
 class ReliefScene extends HTMLElement {
   tilt: number | null = 58
@@ -94,7 +95,9 @@ it('reveals a ready 3D scene, updates the shared positions and handles runtime e
   expect(screen.queryByRole('region', { name: 'Relief 3D de la mission' })).toBeNull()
 
   const positions = actorPositions('access-road', timing.observation, true)
-  rerender(<GoogleReliefMap {...props} ref={camera} positions={positions} elapsed={timing.observation} reported destinationPin={canyon} />)
+  const onHazards = vi.fn()
+  rerender(<GoogleReliefMap {...props} ref={camera} positions={positions} elapsed={timing.observation} reported
+    destinationPin={canyon} discovered={[scoutHazards[0].id]} onHazards={onHazards} />)
   const pins = scene.querySelectorAll<ReliefObservation>('test-relief-observation')
   expect(pins[0].position).toEqual({ lat: positions.explorer[0], lng: positions.explorer[1] })
   expect(pins[3].position).toEqual({ lat: observation.position[0], lng: observation.position[1] })
@@ -102,6 +105,9 @@ it('reveals a ready 3D scene, updates the shared positions and handles runtime e
   expect(paths).toContain(routeProgress('access-road', timing.observation).traveled.length)
   fireEvent(pins[3], new Event('gmp-click'))
   expect(props.onObservation).toHaveBeenCalledOnce()
+  expect(pins[4].position).toEqual({ lat: scoutHazards[0].position[0], lng: scoutHazards[0].position[1] })
+  fireEvent(pins[4], new Event('gmp-click'))
+  expect(onHazards).toHaveBeenCalledOnce()
   const customRoute = makeTrack([camp, canyon])
   rerender(<GoogleReliefMap {...props} ref={camera} route={customRoute} alternateVisible roverTarget={canyon} />)
   expect(scene.querySelectorAll('test-relief-line')).toHaveLength(2)

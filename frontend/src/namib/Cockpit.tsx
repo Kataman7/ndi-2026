@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { api, type IncidentView } from '../api'
 import { FieldGuide } from './FieldGuide'
 import type { GuideId } from './fieldGuideData'
 import { Icon } from './Icon'
 import { MissionMap } from './MissionMap'
 import { actorPositions, destinations, observation, routes, timing, type ActorId, type Coordinate, type Destination, type RouteId } from './mission'
 import { planDestination } from './routePlanner'
-import { roverMoving, roverPosition, waypointOrder, type RoverOrder } from './roverMotion'
+import { distanceMeters, roverMoving, roverPosition, waypointOrder, type RoverOrder } from './roverMotion'
+import { scoutHazards, type ScoutHazardId } from './scoutHazards'
 import './cockpit.css'
 
 const checklist = [
@@ -19,7 +21,7 @@ const robots = [
   { id: 'QrX16', name: 'Support rover', battery: 86 },
 ] as const
 
-type Panel = 'mission' | 'incident' | 'preview' | ActorId
+type Panel = 'mission' | 'incident' | 'preview' | 'hazards' | ActorId
 type RoverId = Exclude<ActorId, 'explorer'>
 type RoverDraft = { kind: 'waypoint'; target?: Coordinate } | { kind: 'patrol' }
 type Replay = {
@@ -32,9 +34,9 @@ type Replay = {
 const initialReplay: Replay = { elapsed: 0, playing: false, reported: false, panel: 'mission' }
 const routeLabels = { fastest: 'Le plus rapide', 'lower-exposure': 'Moins exposé', 'off-track': 'Hors piste simulé' }
 
-function showMapOnPhone() {
+function showOnPhone(id: 'namib-expedition-map' | 'namib-controls') {
   if (window.matchMedia?.('(max-width: 700px)').matches) {
-    document.getElementById('namib-expedition-map')?.scrollIntoView?.({ block: 'nearest' })
+    document.getElementById(id)?.scrollIntoView?.({ block: id === 'namib-controls' ? 'start' : 'nearest' })
   }
 }
 
@@ -49,11 +51,14 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   const [roverDraft, setRoverDraft] = useState<RoverDraft | null>(null)
   const [patrolRadius, setPatrolRadius] = useState(100)
   const [orders, setOrders] = useState<Partial<Record<RoverId, RoverOrder>>>({})
+  const [discovered, setDiscovered] = useState<ScoutHazardId[]>([])
   const [now, setNow] = useState(Date.now)
   const [checked, setChecked] = useState([false, false, false])
   const [guide, setGuide] = useState<GuideId | 'index' | null>(null)
   const [view, setView] = useState<'field' | 'base'>('field')
   const [replay, setReplay] = useState(initialReplay)
+  const [incidentView, setIncidentView] = useState<IncidentView | null>(null)
+  const [incidentLoadError, setIncidentLoadError] = useState(false)
   const { elapsed, playing, reported, panel } = replay
   const completed = checked.filter(Boolean).length
   const arrived = elapsed === timing.arrival
@@ -72,6 +77,9 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
     const order = orders[id]
     if (order) positions[id] = roverPosition(order, positions.explorer, now)
   }
+  const explorerPosition = useRef(positions.explorer)
+  const [explorerLat, explorerLng] = positions.explorer
+  const scoutOrder = orders.CH2019
   const roverTarget = roverDraft?.kind === 'waypoint' ? roverDraft.target : activeOrder?.kind === 'waypoint' ? activeOrder.target : undefined
   const radius = roverDraft?.kind === 'patrol' ? patrolRadius : activeOrder?.kind === 'patrol' ? activeOrder.radius : undefined
   const picker = view !== 'field' ? null
@@ -79,10 +87,42 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
     : picking && panel === 'mission' && !started ? (freeExploration ? 'free' : 'track') : null
 
   useEffect(() => {
+    explorerPosition.current = [explorerLat, explorerLng]
+  }, [explorerLat, explorerLng])
+
+  useEffect(() => {
+    if (!reported) return
+    let active = true
+    api.incident(observation.id).then((view) => {
+      if (active) {
+        setIncidentView(view)
+        setIncidentLoadError(false)
+      }
+    }).catch(() => {
+      if (active) {
+        setIncidentView(null)
+        setIncidentLoadError(true)
+      }
+    })
+    return () => { active = false }
+  }, [reported])
+
+  useEffect(() => {
     if (!anyRoverMoving) return
-    const timer = window.setInterval(() => setNow(Date.now()), timing.tick)
+    const timer = window.setInterval(() => {
+      const time = Date.now()
+      setNow(time)
+      if (!scoutOrder || scoutOrder.kind === 'stopped') return
+      const scout = roverPosition(scoutOrder, explorerPosition.current, time)
+      const nearby = scoutHazards.filter((hazard) => distanceMeters(scout, hazard.position) <= 180)
+      if (!nearby.length) return
+      setDiscovered((previous) => {
+        const additions = nearby.filter((hazard) => !previous.includes(hazard.id))
+        return additions.length ? [...previous, ...additions.map(({ id }) => id)] : previous
+      })
+    }, timing.tick)
     return () => window.clearInterval(timer)
-  }, [anyRoverMoving])
+  }, [anyRoverMoving, scoutOrder])
 
   useEffect(() => {
     if (!playing) return
@@ -124,11 +164,19 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
     setReplay(initialReplay)
     setChecked([false, false, false])
     setOrders({})
+    setDiscovered([])
+  }
+
+  function toggleDestinationPicker() {
+    setPicking(!picking)
+    setPickError(false)
+    if (!picking) showOnPhone('namib-expedition-map')
   }
 
   function selectMapPoint(point: Coordinate) {
     if (picker === 'rover') {
       setRoverDraft({ kind: 'waypoint', target: point })
+      showOnPhone('namib-controls')
       return
     }
     const result = planDestination(point, freeExploration)
@@ -138,6 +186,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
     setOption(0)
     setPicking(false)
     setChecked((current) => [current[0], current[1], false])
+    showOnPhone('namib-controls')
   }
 
   function dispatchRover(id: RoverId, draft: RoverDraft) {
@@ -157,6 +206,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
   }
 
   const missionLabel = arrived ? 'Arrived' : playing ? 'In progress' : started ? 'Paused' : completed === 3 ? 'Ready' : 'Preparing'
+  const observationCount = discovered.length + Number(reported)
 
   return (
     <div className="namib" lang="en">
@@ -185,12 +235,14 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
           selectedActor={panel === 'explorer' || panel === 'CH2019' || panel === 'QrX16' ? panel : null}
           comparisonTrack={comparisonTrack}
           destinationPin={planned?.position} picker={picker} roverTarget={roverTarget} patrolRadius={radius}
+          discovered={discovered} onHazards={() => { openPanel('hazards'); showOnPhone('namib-controls') }}
+          onPickDestination={panel === 'mission' && view === 'field' && !started ? toggleDestinationPicker : undefined}
           onDestination={selectMapPoint} destinationError={pickError}
           onActor={openPanel} onObservation={() => openPanel('incident')} onGuide={() => setGuide('index')} />
 
         <div className="namib-fleet" aria-label="Robot fleet">
           {robots.map((robot) => (
-            <button key={robot.id} type="button" onClick={() => openPanel(robot.id)} aria-pressed={panel === robot.id}
+            <button key={robot.id} type="button" onClick={() => { openPanel(robot.id); showOnPhone('namib-controls') }} aria-pressed={panel === robot.id}
               aria-label={`${robot.id}, ${robot.name}, ${robot.battery - (started ? 1 : 0)} percent battery`}>
               <span className={`namib-fleet-art namib-actor--${robot.id}`} aria-hidden="true" />
               <span className="namib-fleet-id"><strong>{robot.id}</strong><small>{robot.name}</small></span>
@@ -221,7 +273,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                   <div><span><Icon name="route" size={17} /> Selected route</span><strong>{routeName}</strong></div>
                   <div><span><Icon name="locate" size={17} /> Explorer position</span><strong>{positions.explorer.map((value) => value.toFixed(4)).join(', ')}</strong></div>
                   <div><span><Icon name="check" size={17} /> Departure checks</span><strong>{completed}/3</strong></div>
-                  <div><span><Icon name="alert" size={17} /> Scout observations</span><strong>{reported ? '1 unconfirmed' : 'None reported'}</strong></div>
+                  <div><span><Icon name="alert" size={17} /> Scout observations</span><strong>{observationCount ? `${observationCount} unconfirmed` : 'None reported'}</strong></div>
                   <div><span>Route progress</span><strong>{progress}%</strong></div>
                 </div>
               ) : !started ? (
@@ -236,15 +288,13 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                       </select>
                     </span>
                   </label>
-                  <button type="button" className="namib-secondary namib-pick-button" lang="fr" aria-pressed={picking} onClick={() => {
-                    setPicking(!picking)
-                    setPickError(false)
-                    if (!picking) showMapOnPhone()
-                  }}><Icon name="pin" size={18} />{picking ? 'Annuler la sélection' : 'Choisir sur la carte'}</button>
                   <label className="namib-free-choice" lang="fr">
                     <input type="checkbox" checked={freeExploration} onChange={(event) => setFreeExploration(event.currentTarget.checked)} />
                     Exploration libre hors piste
                   </label>
+                  <button type="button" className="namib-secondary namib-pick-button" lang="fr" aria-pressed={picking} onClick={toggleDestinationPicker}>
+                    <Icon name="pin" size={18} />{picking ? 'Annuler la sélection' : 'Choisir sur la carte'}
+                  </button>
                   {planned ? <fieldset className="namib-choices" lang="fr">
                     <legend>Itinéraires simulés</legend>
                     {planned.offset > 10 && <p className="namib-location">Point ramené à la piste à {Math.round(planned.offset)} m.</p>}
@@ -293,9 +343,9 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
               )}
 
               {reported && (
-                <button type="button" onClick={() => openPanel('incident')} className="namib-alert-link">
-                  <Icon name="alert" size={18} /> {observation.title}<Icon name="chevron" size={16} />
-                </button>
+                <a href={incidentView?.incident.deep_link ?? `/#/incidents/${observation.id}`} className="namib-alert-link">
+                  <Icon name="alert" size={18} /> {incidentView?.incident.summary ?? 'CH2019 reported an incident'}<Icon name="chevron" size={16} />
+                </a>
               )}
 
               {view === 'field' && !arrived && (
@@ -308,25 +358,51 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
             </>
           )}
 
+          {panel === 'hazards' && (
+            <div lang="fr">
+              <h1>Signalements du robot</h1>
+              <p className="namib-location">CH2019 · Observations simulées</p>
+              <ul className="namib-discovered">
+                {scoutHazards.filter(({ id }) => discovered.includes(id)).map((hazard) => (
+                  <li key={hazard.id}><strong>{hazard.title}</strong><p>{hazard.detail}</p></li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           {(panel === 'incident' || panel === 'preview') && (
             <>
               <div className="namib-panel-heading"><span className="namib-panel-icon is-amber"><Icon name="alert" size={18} /></span><span>Scout observation</span></div>
-              <h1>{panel === 'preview' ? 'Preview alternate route' : observation.title}</h1>
-              <p className="namib-location">CH2019 · {observation.time} · Unconfirmed</p>
+              <h1>{panel === 'preview' ? 'Preview alternate route' : incidentView?.incident.summary ?? (incidentLoadError ? 'Incident details unavailable' : 'Loading incident details…')}</h1>
+              <p className="namib-location">
+                CH2019 · {incidentView?.evidence.receipts[0]?.observed_at ?? '—'} · {incidentView?.evidence.uncertainty ?? '—'}
+              </p>
+              {panel === 'incident' && <a className="namib-alert-link" href={incidentView?.incident.deep_link ?? `/#/incidents/${observation.id}`}>Open incident review · {observation.id}</a>}
               {panel === 'incident' && (
                 <>
                   <figure className="namib-evidence">
                     <img src="/namib/scout-frame.jpg" alt="Illustrative scout camera frame of a possible snake on a gravel trail" />
                     <figcaption><Icon name="camera" size={15} /> Simulated camera evidence</figcaption>
                   </figure>
-                  <div className="namib-evidence-summary"><strong>2 receipts · 1 observation</strong><small>Both reports share observation ID obs-001.</small></div>
+                  <div className="namib-evidence-summary">
+                    {incidentView ? (
+                      <>
+                        <strong>{incidentView.evidence.received_count} receipts · {incidentView.evidence.distinct_count} observation</strong>
+                        <small>{incidentView.evidence.calculation_rule}</small>
+                      </>
+                    ) : (
+                      <small>{incidentLoadError ? 'Shared incident evidence could not be loaded.' : 'Loading shared incident evidence…'}</small>
+                    )}
+                  </div>
                   <button type="button" className="namib-secondary" onClick={() => setGuide('serpent')} lang="fr">
                     <Icon name="book" size={18} /> Guide · Serpent aperçu
                   </button>
-                  <details className="namib-receipts">
+                  {incidentView && <details className="namib-receipts">
                     <summary>View source receipts</summary>
-                    {observation.receipts.map((receipt) => <div key={receipt.id}>{receipt.id} · {receipt.observationId} · {receipt.time}</div>)}
-                  </details>
+                    {incidentView?.evidence.receipts.map((receipt) => (
+                      <div key={receipt.id}>{receipt.id} · {receipt.source_observation_id} · {receipt.received_at}</div>
+                    ))}
+                  </details>}
                   {route === 'access-road' && !arrived && elapsed <= timing.observation && (
                     <button className="namib-primary" type="button" onClick={() => openPanel('preview')}>Preview alternate route <Icon name="arrow" size={19} /></button>
                   )}
@@ -364,7 +440,7 @@ export function Cockpit({ backToCockpit = false }: { backToCockpit?: boolean }) 
                 <div className="namib-robot-actions">
                   <button type="button" className="namib-secondary" onClick={() => {
                     setRoverDraft({ kind: 'waypoint' })
-                    showMapOnPhone()
+                    showOnPhone('namib-expedition-map')
                   }}>Explorer un point</button>
                   <button type="button" className="namib-secondary" onClick={() => setRoverDraft({
                     kind: 'waypoint', target: planned?.position ?? routes[route].points.at(-1),
