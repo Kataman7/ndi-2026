@@ -388,7 +388,8 @@ export const api = {
   hq: () => req<HQSummary>('/api/hq/summary'),
   escapeRecord: () => req<EscapeRecord | null>('/api/escape/record'),
   escapeStart: () => post<EscapeGame>('/api/escape/games'),
-  escapeGame: (id: string) => req<EscapeGame>(`/api/escape/games/${encodeURIComponent(id)}`),
+  escapeGame: (id: string, signal?: AbortSignal) =>
+    req<EscapeGame>(`/api/escape/games/${encodeURIComponent(id)}`, { signal, cache: 'no-store' }),
   escapeFile: (id: string, name: string, source = false) =>
     req<{ name: string; content: string }>(
       `/api/escape/games/${encodeURIComponent(id)}/files/${encodeURIComponent(name)}${source ? '?source=true' : ''}`,

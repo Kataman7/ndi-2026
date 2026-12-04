@@ -19,7 +19,7 @@ from app import textmode
 from app.deps import Log, Now
 from app.simulator import Simulator, Snapshot
 
-Kind = Literal["heat_stroke", "dehydration", "sandstorm", "snake", "robot_battery", "vigilance", "cyber", "manual"]
+Kind = Literal["heat_stroke", "dehydration", "sandstorm", "snake", "robot_battery", "vigilance", "manual"]
 Severity = Literal["info", "warning", "critical"]
 
 HEAT_STROKE_CRITICAL_C = 38.5

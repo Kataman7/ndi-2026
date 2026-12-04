@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, type EscapeRecord } from '../api'
 import { EscapeGame } from './EscapeGame'
 import './escape.css'
@@ -15,6 +15,15 @@ const MODULES = [
 export function Escape() {
   const [open, setOpen] = useState(false)
   const [record, setRecord] = useState<EscapeRecord | null>(null)
+  const launcher = useRef<HTMLButtonElement>(null)
+  const updateRecord = useCallback((next: EscapeRecord | null) => {
+    if (next) setRecord(next)
+  }, [])
+
+  function closeConsole() {
+    setOpen(false)
+    launcher.current?.focus()
+  }
 
   useEffect(() => {
     api.escapeRecord().then(setRecord, () => undefined)
@@ -22,6 +31,7 @@ export function Escape() {
 
   return (
     <section className="esc-page">
+      <a className="action-link" href="#/">⟵ Retour au cockpit</a>
       <div className="esc-top">
         <h1>Cyber Escape</h1>
         <span className="esc-chip">{record ? `Record : ${record.score} pts · ${'★'.repeat(record.stars)}` : 'Record : —'}</span>
@@ -43,11 +53,11 @@ export function Escape() {
             </div>
           ))}
         </div>
-        <button type="button" className="main" onClick={() => setOpen(true)}>
+        <button type="button" className="main" ref={launcher} onClick={() => setOpen(true)}>
           ▶ Ouvrir la console de sécurité
         </button>
       </div>
-      {open && <EscapeGame onClose={() => setOpen(false)} onRecord={(r) => r && setRecord(r)} />}
+      {open && <EscapeGame onClose={closeConsole} onRecord={updateRecord} />}
     </section>
   )
 }

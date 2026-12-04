@@ -88,12 +88,100 @@ describe('<EscapeGame />', () => {
 
     state.game = escapeGame(1, { status: 'failed', left_s: 0 })
     await tick(60_000)
+    await flush()
     expect(out()).toContain('TEMPS ÉCOULÉ')
     expect(screen.getAllByText('✖ SYSTÈME PERDU')).toHaveLength(2) // banner + toast
     await tick(2600)
     expect(screen.getByText('Le virus a gagné…')).toBeTruthy()
     expect(screen.getByText(/1 module restauré sur 5/)).toBeTruthy()
     expect(screen.getAllByText('Module non atteint : rejouez pour le découvrir.')).toHaveLength(4)
+  })
+
+  it('retries failed and stalled result requests without restarting the countdown', async () => {
+    const game = escapeGame(0, { left_s: 1 })
+    let checks = 0
+    const { spy } = serveEscape({
+      'POST /api/escape/games': () => ({ status: 201, body: game }),
+      [`GET /api/escape/games/${game.id}`]: () => {
+        checks++
+        return checks === 1 ? { status: 503 } : { body: escapeGame(0, { status: 'failed', left_s: 0 }) }
+      },
+    })
+    await start()
+    await tick(1000)
+    await flush()
+    expect(screen.getByRole('timer').textContent).toBe('0:00')
+    expect(out()).toContain('Nouvelle tentative')
+    expect(checks).toBe(1)
+
+    const stalled = vi.fn((_url, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    }))
+    spy.mockImplementationOnce(stalled)
+    await tick(2000)
+    const signal = stalled.mock.calls[0][1]?.signal
+    expect(signal?.aborted).toBe(false)
+    await tick(5000)
+    expect(signal?.aborted).toBe(true)
+    await tick(2000)
+    expect(checks).toBe(2)
+    expect(out()).toContain('TEMPS ÉCOULÉ')
+    await tick(10_000)
+    expect(checks).toBe(2)
+    expect(screen.getByText('Le virus a gagné…')).toBeTruthy()
+  })
+
+  it.each(['before', 'after'])('ignores an earlier command reply arriving %s the final result', async (replyTiming) => {
+    const game = escapeGame(0, { left_s: 1 })
+    let firstCheck = true
+    const { spy } = serveEscape({
+      'POST /api/escape/games': () => ({ status: 201, body: game }),
+      [`GET /api/escape/games/${game.id}`]: () => {
+        if (firstCheck && replyTiming === 'before') {
+          firstCheck = false
+          return { status: 503 }
+        }
+        return { body: escapeGame(0, { status: 'failed', left_s: 0 }) }
+      },
+    })
+    await start()
+    let resolveCommand!: (response: Response) => void
+    spy.mockImplementationOnce(() => new Promise<Response>((resolve) => { resolveCommand = resolve }))
+    await type('login d')
+    await tick(1000)
+    await flush()
+    expect(out()).toContain(replyTiming === 'before' ? 'Nouvelle tentative' : 'TEMPS ÉCOULÉ')
+
+    resolveCommand(Response.json({
+      outcome: 'solved', message: 'Ancienne réponse', penalty_s: 0, learn: null,
+      game: escapeGame(1, { left_s: 1 }),
+    }))
+    await flush()
+    expect(out()).not.toContain('Ancienne réponse')
+    expect(screen.getByRole('timer').textContent).toBe('0:00')
+    if (replyTiming === 'before') await tick(2000)
+    expect(input().disabled).toBe(true)
+    await tick(2600)
+    expect(screen.getByText('Le virus a gagné…')).toBeTruthy()
+  })
+
+  it('cancels the in-flight result check when the console closes', async () => {
+    const game = escapeGame(0, { left_s: 1 })
+    const { spy } = serveEscape({
+      'POST /api/escape/games': () => ({ status: 201, body: game }),
+    })
+    await start()
+    const pending = vi.fn((_url, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true })
+    }))
+    spy.mockImplementationOnce(pending)
+    await tick(1000)
+    const signal = pending.mock.calls[0][1]?.signal
+    expect(signal?.aborted).toBe(false)
+    cleanup()
+    await tick(10_000)
+    expect(signal?.aborted).toBe(true)
+    expect(spy).toHaveBeenCalledTimes(2)
   })
 
   it('asks before abandoning a running mission', async () => {
@@ -105,7 +193,8 @@ describe('<EscapeGame />', () => {
     expect(onClose).not.toHaveBeenCalled()
 
     confirm.mockReturnValue(true)
-    await type('exit')
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
+    await flush()
     expect(onClose).toHaveBeenCalled()
     expect(spy.mock.calls.some(([url]) => String(url).endsWith('/abandon'))).toBe(true)
   })
@@ -115,7 +204,7 @@ describe('<EscapeGame />', () => {
     const onClose = vi.fn()
     render(<EscapeGame onClose={onClose} onRecord={vi.fn()} />)
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })
-    fireEvent.click(screen.getByRole('button', { name: /Retour au cockpit/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Fermer la console/ }))
     expect(onClose).toHaveBeenCalledTimes(2)
   })
 

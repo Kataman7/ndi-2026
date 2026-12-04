@@ -18,10 +18,12 @@ describe('<Escape />', () => {
     render(<Escape />)
     await flush()
     expect(screen.getByText('Record : 3120 pts · ★★')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Ouvrir la console/ }))
+    const launcher = screen.getByRole('button', { name: /Ouvrir la console/ })
+    fireEvent.click(launcher)
     expect(screen.getByRole('dialog', { name: /Cyber Escape/ })).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /Retour au cockpit/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Fermer la console/ }))
     expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(launcher)
   })
 
   it('updates the record when a game beats it', async () => {

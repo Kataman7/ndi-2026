@@ -28,11 +28,7 @@ def answer(client, game_id, command, value):
     return res.json()
 
 
-def cyber_alerts(client) -> list[dict]:
-    return [a for a in client.get("/api/alerts?active_only=true").json() if a["kind"] == "cyber"]
-
-
-def test_a_new_game_starts_the_timer_and_raises_a_critical_alert(client, logger):
+def test_a_new_game_starts_the_timer(client, logger):
     game = new_game(client)
     assert game["status"] == "play" and game["left_s"] == TOTAL_S and game["solved"] == 0
     assert game["command"] == "login" and game["file"] == "message_qg.txt"
@@ -40,8 +36,6 @@ def test_a_new_game_starts_the_timer_and_raises_a_critical_alert(client, logger)
     unlocked = {f["name"] for f in game["files"] if f["unlocked"]}
     assert unlocked == {"lisezmoi.txt", "message_qg.txt"}
     assert game["ending"] is None and game["record"] is None
-    [alert] = cyber_alerts(client)
-    assert alert["severity"] == "critical" and alert["source"] == "QrX16"
     assert logger.store.search(component="cyber")
 
 
@@ -50,12 +44,6 @@ def test_answers_never_leave_the_server(client):
     blob = str(game) + client.get(f"/api/escape/games/{game['id']}").text
     for _, value in WALKTHROUGH:
         assert value.upper().strip(".") not in blob.upper()
-
-
-def test_a_second_game_reuses_the_open_alert(client):
-    new_game(client)
-    new_game(client)
-    assert len(cyber_alerts(client)) == 1
 
 
 def test_files_unlock_module_by_module(client):
@@ -80,8 +68,16 @@ def test_the_web_puzzle_hides_its_secret_in_the_source(client):
     assert "GXQH42" in client.get(f"/api/escape/games/{game_id}/files/message_qg.txt?source=true").json()["content"]
 
 
-def test_full_walkthrough_wins_sets_the_record_and_clears_the_alert(client, clock, logger):
+def test_full_walkthrough_wins_and_sets_the_record_without_touching_alerts(client, clock, logger):
+    alert = client.post(
+        "/api/alerts",
+        json={"kind": "robot_battery", "severity": "critical", "source": "QrX16", "message": "Batterie faible"},
+    )
+    assert alert.status_code == 201
+    url = "/api/alerts?active_only=true"
+    incident_alerts = client.get(url).json()
     game_id = new_game(client)["id"]
+    assert client.get(url).json() == incident_alerts
     clock.now += timedelta(seconds=40)
     outcomes = []
     for command, value in WALKTHROUGH:
@@ -97,7 +93,7 @@ def test_full_walkthrough_wins_sets_the_record_and_clears_the_alert(client, cloc
     assert ending["score"] == (TOTAL_S - 40) * 10 + 500
     assert all(lesson["reached"] and lesson["text"] for lesson in ending["lessons"])
     assert client.get("/api/escape/record").json() == {"score": ending["score"], "stars": 3}
-    assert cyber_alerts(client) == []
+    assert client.get(url).json() == incident_alerts
     # the timer is frozen once the game is over
     clock.now += timedelta(minutes=10)
     assert client.get(f"/api/escape/games/{game_id}").json()["left_s"] == TOTAL_S - 40
@@ -164,7 +160,6 @@ def test_time_out_loses_the_robot(client, clock, logger):
     assert game["status"] == "failed" and game["left_s"] == 0
     assert game["ending"]["score"] == 100 and game["ending"]["stars"] == 0
     assert [lesson["reached"] for lesson in game["ending"]["lessons"]] == [True, False, False, False, False]
-    assert cyber_alerts(client), "the robot is still hacked"
     assert logger.store.search(component="cyber", level="ERROR")
     late = answer(client, game_id, "bloquer", "172.16.99.8")
     assert late["outcome"] == "not_playing"

@@ -4,7 +4,7 @@ En pleine mission, un virus prend le contrôle du robot mule **QrX16**, qui tran
 Ses 5 modules tombent. Le joueur, seul ingénieur sécurité en ligne, a **5 minutes** avant le coup de
 chaleur de l'explorateur pour reconstruire le robot, pièce par pièce, depuis une console.
 
-Page : `#/escape` (onglet **Escape**). Backend : `backend/app/escape.py`. Front : `frontend/src/escape/`.
+Depuis le cockpit, ouvrez **Cyber Escape · Entraînement QrX16** sur la carte du robot. La page est aussi disponible dans l’onglet **Escape** (`#/escape`). Backend : `backend/app/escape.py`. Front : `frontend/src/escape/`.
 
 ## Les 5 énigmes, dans l'ordre
 
@@ -37,7 +37,7 @@ Outils de la console : `aide`, `objectif`, `ls`, `cat`, `source`, `cesar <texte>
 
 ## Lien avec le reste de l'application
 
-- **Alertes** : une partie lève une alerte critique « QrX16 sous attaque » sur le cockpit ; elle est acquittée quand le robot est sauvé.
+- **Simulation** : l’intrusion et son état sont affichés dans la console du jeu. Les alertes opérationnelles restent dédiées à la mission.
 - **Logs** : chaque étape est tracée avec le composant `cyber` (page `#/admin/logs`).
 - **Robot 3D** : three.js chargé seulement à l'ouverture de la console ; repli SVG 2D sans WebGL.
 

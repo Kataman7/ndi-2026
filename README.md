@@ -69,7 +69,7 @@ Socle commun :
 | POST | `/api/bodyhealth/sensor` · `/scenario` · `/reset` | bracelet relié ou non, scénarios de démo, retour aux capteurs |
 | POST | `/api/bodyhealth/incidents/{id}/ack` · `/resolve` | « Je vais bien » (stoppe l'escalade de 15 s) · résoudre |
 | GET/POST | `/api/bodyhealth/sos` · POST `/sos/{id}/ack` | journal SOS / SOS manuel vers le QG · acquitter |
-| POST | `/api/escape/games` | Cyber Escape : nouvelle partie (chrono serveur, alerte « QrX16 sous attaque ») |
+| POST | `/api/escape/games` | Cyber Escape : nouvelle partie d’entraînement (chrono serveur) |
 | GET | `/api/escape/games/{id}` · `/files/{nom}?source=` | état de la partie · fichiers des énigmes déverrouillés |
 | POST | `/api/escape/games/{id}/answer` · `/hint` · `/abandon` | réponse vérifiée côté serveur · indice (−15 s) · abandon |
 | GET | `/api/escape/record` | meilleur score |

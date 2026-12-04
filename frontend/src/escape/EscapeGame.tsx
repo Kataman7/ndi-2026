@@ -29,6 +29,8 @@ const WIN: Line[] = [
   { text: 'QrX16 : « Merci, ingénieur. Je ramène l’explorateur au camp. »', cls: 'wh' },
 ]
 const END_DELAY_MS = 2600
+const RESULT_RETRY_MS = 2000
+const RESULT_TIMEOUT_MS = 5000
 
 let lineId = 0
 const shown = (lines: Line[]): Shown[] => lines.map((l) => ({ ...l, id: ++lineId }))
@@ -37,6 +39,7 @@ const shown = (lines: Line[]): Shown[] => lines.map((l) => ({ ...l, id: ++lineId
 export function EscapeGame({ onClose, onRecord }: Props) {
   const [phase, setPhase] = useState<Phase>('intro')
   const [game, setGame] = useState<Game | null>(null)
+  const leftRef = useRef(300)
   const [left, setLeft] = useState(300)
   const [lines, setLines] = useState<Shown[]>([])
   const [input, setInput] = useState('')
@@ -77,8 +80,10 @@ export function EscapeGame({ onClose, onRecord }: Props) {
   const apply = useCallback(
     (next: Game) => {
       const before = gameRef.current
+      if (before && (before.id !== next.id || before.status !== 'play')) return
       gameRef.current = next
       setGame(next)
+      leftRef.current = next.left_s
       setLeft(next.left_s)
       onRecord(next.record)
       if (before && next.solved > before.solved && next.status !== 'failed') {
@@ -99,22 +104,58 @@ export function EscapeGame({ onClose, onRecord }: Props) {
     [onRecord, print],
   )
 
-  // The countdown shown between two server answers; at 0 the server decides.
+  const playing = phase === 'play' && game?.status === 'play'
+  const awaitingResult = playing && left === 0
+
   useEffect(() => {
-    if (phase !== 'play' || game?.status !== 'play') return
+    if (!playing) return
     const id = setInterval(() => {
-      setLeft((s) => {
-        const next = Math.max(0, s - 1)
-        if (next === 60) {
-          print([{ text: '⚠ L’explorateur est en hyperthermie : 1 minute restante !', cls: 'err' }])
-          sfx.siren()
-        }
-        if (next === 0 && s > 0) api.escapeGame(game.id).then(apply, () => undefined)
-        return next
-      })
+      if (leftRef.current === 0) return
+      const remaining = --leftRef.current
+      setLeft(remaining)
+      if (remaining === 60) {
+        print([{ text: '⚠ L’explorateur est en hyperthermie : 1 minute restante !', cls: 'err' }])
+        sfx.siren()
+      }
     }, 1000)
     return () => clearInterval(id)
-  }, [phase, game?.id, game?.status, apply, print])
+  }, [playing, print])
+
+  // At zero, retry the read-only state check until the server can confirm the result.
+  useEffect(() => {
+    if (!awaitingResult || !game) return
+    const current = game
+    let retry: ReturnType<typeof setTimeout> | undefined
+    let request: AbortController | undefined
+    let warned = false
+    let stopped = false
+
+    async function checkResult() {
+      const controller = new AbortController()
+      request = controller
+      const timeout = setTimeout(() => controller.abort(), RESULT_TIMEOUT_MS)
+      try {
+        const next = await api.escapeGame(current.id, controller.signal)
+        if (!stopped && gameRef.current === current) apply(next)
+      } catch {
+        if (stopped || gameRef.current !== current) return
+        if (!warned) {
+          print([{ text: 'Liaison perdue. Nouvelle tentative pour vérifier le résultat…', cls: 'err' }])
+          warned = true
+        }
+        retry = setTimeout(checkResult, RESULT_RETRY_MS)
+      } finally {
+        clearTimeout(timeout)
+      }
+    }
+
+    void checkResult()
+    return () => {
+      stopped = true
+      clearTimeout(retry)
+      request?.abort()
+    }
+  }, [apply, awaitingResult, game, print])
 
   async function takeControl() {
     setPhase('boot')
@@ -159,6 +200,9 @@ export function EscapeGame({ onClose, onRecord }: Props) {
     setBusy(true)
     try {
       const res = await run(line, { game, left, history: nextHistory, columns: (out.current?.clientWidth ?? 600) < 520 ? 2 : 3 })
+      if (gameRef.current?.id !== game.id || gameRef.current.status !== 'play') return
+      // A command sent before zero can still return a snapshot of active play.
+      if (leftRef.current === 0 && res.game?.status === 'play') return
       print(res.lines)
       react(res)
     } catch (e) {
@@ -169,6 +213,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
   }
 
   async function quit() {
+    if (phase === 'boot') return
     const g = gameRef.current
     if (g?.status === 'play' && phase === 'play') {
       if (!window.confirm('Quitter la console ? La mission sera abandonnée.')) return
@@ -203,7 +248,6 @@ export function EscapeGame({ onClose, onRecord }: Props) {
   const solved = game?.solved ?? 0
   const status = game?.status ?? 'play'
   const mode: SceneMode = phase === 'intro' ? 'intro' : status
-  const playing = phase === 'play' && status === 'play'
   const chips: [string, boolean][] = game?.command
     ? [
         ['objectif', true],
@@ -223,7 +267,9 @@ export function EscapeGame({ onClose, onRecord }: Props) {
       role="dialog"
       aria-modal="true"
       aria-label="Cyber Escape : console de sécurité QrX16"
-      onKeyDown={(e) => e.key === 'Escape' && phase !== 'play' && onClose()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.repeat) void quit()
+      }}
       style={{ '--alarm': status === 'failed' ? 1 : ((game?.total ?? 5) - solved) / (game?.total ?? 5) * 0.9 } as CSSProperties}
     >
       <div className="esc-view">
@@ -294,7 +340,7 @@ export function EscapeGame({ onClose, onRecord }: Props) {
           >
             {muted ? '🔇' : '🔊'}
           </button>
-          <button type="button" aria-label="Quitter le mini-jeu" onClick={() => void quit()}>
+          <button type="button" aria-label="Quitter le mini-jeu" disabled={phase === 'boot'} onClick={() => void quit()}>
             ✕
           </button>
         </div>
@@ -395,8 +441,8 @@ export function EscapeGame({ onClose, onRecord }: Props) {
             <button type="button" className="main" disabled={phase === 'boot'} onClick={() => void takeControl()} ref={startButton}>
               ▶ PRENDRE LE CONTRÔLE
             </button>
-            <button type="button" className="ghost" onClick={onClose}>
-              ⟵ Retour au cockpit
+            <button type="button" className="ghost" disabled={phase === 'boot'} onClick={onClose}>
+              ⟵ Fermer la console
             </button>
           </div>
         </div>
@@ -456,7 +502,7 @@ function Ending({ game, onReplay, onClose }: { game: Game; onReplay: () => void;
           ↻ REJOUER
         </button>
         <button type="button" className="ghost" onClick={onClose}>
-          ⟵ Retour au cockpit
+          ⟵ Fermer la console
         </button>
         <div className="esc-learn">
           <div className="k">{'// CE QUE VOUS AVEZ APPRIS'}</div>

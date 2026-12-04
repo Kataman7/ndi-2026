@@ -9,6 +9,8 @@
 main { max-width: 960px; margin: 0 auto; padding: 1rem; }
 .foot { text-align: center; padding: 2rem; color: var(--muted); font-size: .9rem; }
 
+.action-link { color: var(--accent); display: inline-flex; align-items: center; min-height: 44px; }
+
 .muted { color: var(--muted); }
 .error { color: var(--err); }
 .card { border: 1px solid var(--border); border-radius: 10px; padding: 1rem; background: var(--card); }

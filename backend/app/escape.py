@@ -22,7 +22,6 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from pydantic import BaseModel, Field
 
-from app import alerts
 from app.deps import Log, Now
 
 TOTAL_S = 300  # before the explorer's heat stroke
@@ -239,7 +238,6 @@ class Game:
     score: int = 0
     stars: int = 0
     new_record: bool = False
-    alert_id: int | None = None
 
     def left(self, now: datetime) -> int:
         if self.ended_left_s is not None:
@@ -379,7 +377,7 @@ def state_of(game: Game, now: datetime, record: Record | None) -> GameState:
 # ---------------------------------------------------------------- game rules
 
 
-def finish(store: EscapeStore, game: Game, now: datetime, won: bool, request: Request, log: Log) -> None:
+def finish(store: EscapeStore, game: Game, now: datetime, won: bool, log: Log) -> None:
     left = 0 if not won else game.left(now)
     game.ended_left_s = left
     game.status = "won" if won else "failed"
@@ -388,8 +386,6 @@ def finish(store: EscapeStore, game: Game, now: datetime, won: bool, request: Re
         store.record = Record(score=game.score, stars=game.stars)
         game.new_record = True
     if won:
-        if game.alert_id is not None:
-            request.app.state.alerts.acknowledge(game.alert_id)
         log.info(f"{ROBOT} restauré, virus éliminé", component="cyber", game=game.id, score=game.score, left_s=left)
     else:
         log.error(
@@ -401,10 +397,10 @@ def finish(store: EscapeStore, game: Game, now: datetime, won: bool, request: Re
         )
 
 
-def refresh(store: EscapeStore, game: Game, now: datetime, request: Request, log: Log) -> None:
+def refresh(store: EscapeStore, game: Game, now: datetime, log: Log) -> None:
     """The timer runs on the server: a game whose time is up is lost, whatever the browser says."""
     if game.status == "play" and game.left(now) <= 0:
-        finish(store, game, now, False, request, log)
+        finish(store, game, now, False, log)
 
 
 def judge(game: Game, data: AnswerIn) -> tuple[Outcome, str, int | None]:
@@ -463,11 +459,11 @@ Store = Annotated[EscapeStore, Depends(get_store)]
 GameId = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{16,64}$")]
 
 
-def load(store: EscapeStore, game_id: str, now: datetime, request: Request, log: Log) -> Game:
+def load(store: EscapeStore, game_id: str, now: datetime, log: Log) -> Game:
     game = store.games.get(game_id)
     if game is None:
         raise HTTPException(404, "partie introuvable")
-    refresh(store, game, now, request, log)
+    refresh(store, game, now, log)
     return game
 
 
@@ -482,47 +478,30 @@ def best_score(store: Store) -> Record | None:
 
 
 @router.post("/games", status_code=201)
-def new_game(request: Request, store: Store, now: Now, log: Log) -> GameState:
-    """Start the timer: the robot is under attack and the cockpit raises a critical alert."""
+def new_game(store: Store, now: Now, log: Log) -> GameState:
+    """Start a simulated incident and its countdown."""
     at = now()
     game = Game(id=secrets.token_urlsafe(18), started_at=at)
-    alert_store: alerts.AlertStore = request.app.state.alerts
-    active = [a for a in alert_store.list(active_only=True) if a.kind == "cyber" and a.source == ROBOT]
-    if active:
-        game.alert_id = active[0].id
-    else:
-        game.alert_id = alerts.record(
-            alert_store,
-            alerts.AlertIn(
-                kind="cyber",
-                severity="critical",
-                source=ROBOT,
-                message=f"{ROBOT} sous attaque : virus détecté, console de sécurité ouverte.",
-            ),
-            at,
-            log,
-        ).id
     with store.lock:
         store.add(game)
+        state = state_of(game, at, store.record)
     log.warn("intrusion : console de sécurité ouverte", component="cyber", game=game.id, robot=ROBOT)
-    return state_of(game, at, store.record)
+    return state
 
 
 @router.get("/games/{game_id}")
-def game_state(game_id: GameId, request: Request, store: Store, now: Now, log: Log) -> GameState:
+def game_state(game_id: GameId, store: Store, now: Now, log: Log) -> GameState:
     at = now()
     with store.lock:
-        game = load(store, game_id, at, request, log)
+        game = load(store, game_id, at, log)
         return state_of(game, at, store.record)
 
 
 @router.get("/games/{game_id}/files/{name}")
-def read_file(
-    game_id: GameId, name: str, request: Request, store: Store, now: Now, log: Log, source: bool = False
-) -> FileOut:
+def read_file(game_id: GameId, name: str, store: Store, now: Now, log: Log, source: bool = False) -> FileOut:
     at = now()
     with store.lock:
-        game = load(store, game_id, at, request, log)
+        game = load(store, game_id, at, log)
         f = FILES.get(name.lower())
         if f is None:
             raise HTTPException(404, f"Fichier introuvable : {name}")
@@ -533,10 +512,10 @@ def read_file(
 
 
 @router.post("/games/{game_id}/answer")
-def answer(game_id: GameId, data: AnswerIn, request: Request, store: Store, now: Now, log: Log) -> AnswerOut:
+def answer(game_id: GameId, data: AnswerIn, store: Store, now: Now, log: Log) -> AnswerOut:
     at = now()
     with store.lock:
-        game = load(store, game_id, at, request, log)
+        game = load(store, game_id, at, log)
         if game.status != "play":
             return AnswerOut(
                 outcome="not_playing", message="La console n'est pas active.", game=state_of(game, at, store.record)
@@ -548,24 +527,24 @@ def answer(game_id: GameId, data: AnswerIn, request: Request, store: Store, now:
             game.errors += 1
             game.penalty_s += penalty
             log.warn("réponse refusée", component="cyber", game=game_id, module=STAGES[game.stage].module)
-            refresh(store, game, at, request, log)
+            refresh(store, game, at, log)
         elif solved is not None:
             learn = STAGES[solved].learn
             game.stage += 1
             log.info("module restauré", component="cyber", game=game_id, module=STAGES[solved].module)
             if game.stage == N:
-                finish(store, game, at, True, request, log)
+                finish(store, game, at, True, log)
         return AnswerOut(
             outcome=outcome, message=message, penalty_s=penalty, learn=learn, game=state_of(game, at, store.record)
         )
 
 
 @router.post("/games/{game_id}/hint")
-def hint(game_id: GameId, request: Request, store: Store, now: Now, log: Log) -> HintOut:
+def hint(game_id: GameId, store: Store, now: Now, log: Log) -> HintOut:
     """One hint per puzzle; only the first request for a puzzle costs time."""
     at = now()
     with store.lock:
-        game = load(store, game_id, at, request, log)
+        game = load(store, game_id, at, log)
         playing(game)
         penalty = 0
         if game.stage not in game.hints:
@@ -574,15 +553,15 @@ def hint(game_id: GameId, request: Request, store: Store, now: Now, log: Log) ->
             game.penalty_s += penalty
             log.info("indice demandé", component="cyber", game=game_id, module=STAGES[game.stage].module)
         text = STAGES[game.stage].hint
-        refresh(store, game, at, request, log)
+        refresh(store, game, at, log)
         return HintOut(hint=text, penalty_s=penalty, game=state_of(game, at, store.record))
 
 
 @router.post("/games/{game_id}/abandon")
-def abandon(game_id: GameId, request: Request, store: Store, now: Now, log: Log) -> GameState:
+def abandon(game_id: GameId, store: Store, now: Now, log: Log) -> GameState:
     at = now()
     with store.lock:
-        game = load(store, game_id, at, request, log)
+        game = load(store, game_id, at, log)
         playing(game)
         game.ended_left_s = game.left(at)
         game.status = "abandoned"
